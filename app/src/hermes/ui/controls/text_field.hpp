@@ -8,6 +8,7 @@ class QQuickTextInput;
 namespace hermes::ui {
 
 class RoundedRect;
+class Text;
 
 /// Single-line entry on Qt's private text input, which brings the cursor, selection, phone keyboard and clipboard.
 /// Taking focus selects everything, so typing replaces the old number.
@@ -23,6 +24,12 @@ public:
     void setInputHints(Qt::InputMethodHints hints);
     /// Reads as a heading, large and left, and shows it is a field only while it is typed in.
     void setHeading();
+    /// The one number of a page: very large, with no ground until it is typed in.
+    void setBig(double px);
+    /// Left aligned, with a hint while it is empty.
+    void setSearch(const QString& hint);
+    /// The text's own width.
+    double textWidth() const;
     bool focused() const;
 
 signals:
@@ -36,7 +43,9 @@ protected:
 private:
     RoundedRect* ground_;
     QQuickTextInput* input_;
+    Text* hint_ = nullptr;
     bool heading_ = false;
+    bool bare_ = false;
 };
 
 }  // namespace hermes::ui

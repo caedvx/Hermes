@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # QuickPrivate: the text input has no public C++ class.
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickPrivate ShaderTools Sql)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickPrivate ShaderTools Network Sql)
 set(CMAKE_AUTOMOC ON)
 
 file(GLOB_RECURSE ui_sources CONFIGURE_DEPENDS src/hermes/ui/*.cpp src/hermes/ui/*.hpp)
@@ -32,19 +32,22 @@ target_compile_definitions(hermes_map PRIVATE $<$<BOOL:${APPLE}>:HERMES_METAL>)
 qt_add_resources(hermes_map "hermes_map_styles" PREFIX "/map" BASE src/hermes/map
   FILES src/hermes/map/night.json src/hermes/map/day.json)
 
+file(GLOB gym_sources CONFIGURE_DEPENDS src/hermes/gym/*.cpp src/hermes/gym/*.hpp)
+add_library(hermes_gym STATIC ${gym_sources})
+target_include_directories(hermes_gym PUBLIC src)
+target_link_libraries(hermes_gym PUBLIC hermes_ui hermes_services PRIVATE hermes_warnings)
+
 add_library(hermes_proof_screens STATIC
   proof/frame_meter.cpp proof/frame_meter.hpp
-  proof/history_screen.cpp proof/history_screen.hpp
   proof/map_screen.cpp proof/map_screen.hpp
   proof/proof_window.cpp proof/proof_window.hpp
-  proof/record_screen.cpp proof/record_screen.hpp
-  proof/sets_screen.cpp proof/sets_screen.hpp)
+  proof/record_screen.cpp proof/record_screen.hpp)
 target_include_directories(hermes_proof_screens PUBLIC proof)
-target_link_libraries(hermes_proof_screens PUBLIC hermes_ui hermes_map hermes_services PRIVATE hermes_warnings)
+target_link_libraries(hermes_proof_screens PUBLIC hermes_ui hermes_gym hermes_map hermes_services PRIVATE hermes_warnings)
 
 qt_add_executable(hermes-proof proof/main.cpp)
 # Sql by name: Qt packages a module's plugins, here the SQLite driver, only for modules the program itself links.
-target_link_libraries(hermes-proof PRIVATE hermes_proof_screens hermes_warnings Qt6::Sql)
+target_link_libraries(hermes-proof PRIVATE hermes_proof_screens hermes_warnings Qt6::Network Qt6::Sql)
 if(ANDROID)
   include(android.cmake)
 elseif(IOS)

@@ -96,17 +96,16 @@ TEST_CASE("the routine can be reordered, cut and brought back") {
     };
     {
         GymStore store(path);
-        store.move(3, -1);
-        store.move(1, -1);
-        store.move(6, 5);
-        store.remove(2);
-        store.setSets(1, 6);
-        CHECK(ids(store.removed(1)) == std::vector<std::int64_t>{2});
+        store.move(1, 3, -1);
+        store.move(1, 1, -1);
+        store.move(1, 6, 5);
+        store.remove(1, 2);
+        store.setSets(1, 1, 6);
     }
     GymStore store(path);
     CHECK(ids(store.exercises(1)) == std::vector<std::int64_t>{1, 3, 4, 5, 6});
     CHECK(store.exercises(1).front().sets == 6);
-    store.restore(2);
+    CHECK(store.addExercise(1, "barbell bench press") == 2);
     CHECK(ids(store.exercises(1)) == std::vector<std::int64_t>{1, 3, 4, 5, 6, 2});
 }
 
@@ -117,10 +116,10 @@ TEST_CASE("history shows the newest day first, removed exercises too") {
     store.save("2026-12-28", 1, 1, {80'000, 8});
     store.save("2026-12-28", 1, 2, {85'000, 6});
     store.save("2026-12-28", 2, 1, {60'000, 8});
-    store.remove(2);
+    store.remove(1, 2);
     CHECK(store.history(10) == std::vector<GymDay>{
-        {"2026-12-28", {{"Squat", {{80'000, 8}, {85'000, 6}}}, {"Bench press", {{60'000, 8}}}}},
-        {"2026-12-24", {{"Squat", {{80'000, 8}}}}}});
+        {"2026-12-28", {{"Barbell Squat", {{80'000, 8}, {85'000, 6}}}, {"Barbell Bench Press", {{60'000, 8}}}}},
+        {"2026-12-24", {{"Barbell Squat", {{80'000, 8}}}}}});
     CHECK(store.history(1).size() == 1);
 }
 
@@ -166,7 +165,7 @@ TEST_CASE("workouts keep their own exercises, and come back with them") {
     store.renameWorkout(legs, "Legs");
     const std::int64_t press = store.addExercise(legs, "Leg press");
     const std::int64_t curl = store.addExercise(legs, "Leg curl");
-    store.move(curl, -1);
+    store.move(legs, curl, -1);
     CHECK(store.exercises(legs) == std::vector<GymExercise>{{curl, "Leg curl"}, {press, "Leg press"}});
     CHECK(store.exercises(1).size() == 6);
     store.removeWorkout(legs);
@@ -186,4 +185,77 @@ TEST_CASE("an empty file is no backup") {
     empty.close();
     CHECK_THROWS_AS(store.replaceFrom(empty.fileName()), std::runtime_error);
     CHECK(store.workouts().size() == 2);
+}
+
+TEST_CASE("a log from the workouts version keeps workouts, order, set counts and sets") {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("gym.db");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "v2");
+        db.setDatabaseName(path);
+        REQUIRE(db.open());
+        for (const char* sql : {
+                 "CREATE TABLE gym_workout(id INTEGER PRIMARY KEY, name TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0)",
+                 "CREATE TABLE gym_exercise(id INTEGER PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, "
+                 "sets INTEGER NOT NULL DEFAULT 4, removed INTEGER NOT NULL DEFAULT 0, workout INTEGER NOT NULL DEFAULT 1)",
+                 "CREATE TABLE gym_set(day TEXT NOT NULL, exercise INTEGER NOT NULL REFERENCES gym_exercise(id), number INTEGER "
+                 "NOT NULL, grams INTEGER, reps INTEGER, PRIMARY KEY(exercise, day, number)) WITHOUT ROWID",
+                 "CREATE TABLE setting(key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID",
+                 "INSERT INTO gym_workout(name) VALUES('Back'), ('Legs')",
+                 "INSERT INTO gym_exercise(name, position, sets, removed, workout) VALUES('Barbell Row', 2, 3, 0, 1), "
+                 "('Pull Up', 1, 4, 0, 1), ('Barbell Squat', 3, 5, 0, 2), ('Lunge', 4, 4, 1, 2)",
+                 "INSERT INTO gym_set VALUES('2026-12-28', 1, 1, 60000, 8), ('2026-12-28', 4, 1, 20000, 10)",
+                 "INSERT INTO setting VALUES('workout', 2)", "PRAGMA user_version = 2"})
+            sql::run("v2", sql);
+    }
+    QSqlDatabase::removeDatabase("v2");
+    GymStore store(path);
+    CHECK(store.workouts() == std::vector<GymWorkout>{{1, "Back"}, {2, "Legs"}});
+    CHECK(store.exercises(1) == std::vector<GymExercise>{{2, "Pull Up", 4}, {1, "Barbell Row", 3}});
+    CHECK(store.exercises(2) == std::vector<GymExercise>{{3, "Barbell Squat", 5}});
+    CHECK(store.sets("2026-12-28", 1) == GymSets{{1, {60'000, 8}}});
+    CHECK(store.history(5).front().entries.size() == 2);
+    CHECK(store.setting("workout", 0) == 2);
+}
+
+TEST_CASE("an exercise in two workouts has one history") {
+    QTemporaryDir dir;
+    GymStore store(dir.filePath("gym.db"));
+    const std::int64_t legs = store.addWorkout("Legs");
+    const std::int64_t squat = store.addExercise(1, "Barbell Squat");
+    CHECK(store.addExercise(legs, "Barbell Squat") == squat);
+    CHECK(store.addExercise(legs, "Barbell Squat") == squat);
+    CHECK(store.exercises(legs).size() == 1);
+    store.save("2026-12-24", squat, 1, {100'000, 5}, 1000);
+    CHECK(store.lastDay(legs) == "2026-12-24");
+    store.remove(1, squat);
+    CHECK(store.exercises(legs).size() == 1);
+    CHECK(store.lastBefore("2026-12-28", squat).size() == 1);
+}
+
+TEST_CASE("sets are counted for the muscles they train") {
+    QTemporaryDir dir;
+    GymStore store(dir.filePath("gym.db"));
+    const std::int64_t crunch = store.addExercise(1, "Cable Crunch");
+    const std::int64_t own = store.addExercise(1, "Rope climb");
+    CHECK(store.ownExercises() == std::vector<QString>{"Rope climb"});
+    store.setMuscles(own, {Muscle::Lats, Muscle::Forearms});
+    store.save("2026-12-20", crunch, 1, {30'000, 12});
+    store.save("2026-12-28", crunch, 1, {30'000, 12});
+    store.save("2026-12-28", crunch, 2, {30'000, 12});
+    store.save("2026-12-28", own, 1, {std::nullopt, 3});
+    CHECK(store.muscleSets("2026-12-28") == std::map<Muscle, double>{{Muscle::Lats, 1}, {Muscle::Forearms, 1},
+                                                                    {Muscle::Abs, 2}, {Muscle::Obliques, 1}});
+    CHECK(store.muscleSets("2026-12-20").at(Muscle::Abs) == 3);
+}
+
+TEST_CASE("the first set's time starts the session and correcting a set does not move it") {
+    QTemporaryDir dir;
+    GymStore store(dir.filePath("gym.db"));
+    CHECK(store.startedMs("2026-12-28") == 0);
+    store.save("2026-12-28", 2, 1, {80'000, 8}, 5000);
+    store.save("2026-12-28", 1, 1, {80'000, 8}, 9000);
+    store.save("2026-12-28", 2, 1, {85'000, 8}, 12'000);
+    CHECK(store.startedMs("2026-12-28") == 5000);
+    CHECK(store.history(1).front().entries.front().name == "Barbell Bench Press");
 }

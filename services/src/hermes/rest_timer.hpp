@@ -20,7 +20,7 @@ public:
 
     void start();
     void stop();
-    /// Moves the end of a running rest, or the length of the next ones.
+    /// Changes the length of this rest and the next ones.
     void adjust(int seconds);
     void tick();
     bool running() const { return end_ > 0; }

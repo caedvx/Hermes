@@ -2,6 +2,7 @@
 #include "hermes/ui/controls/text_field.hpp"
 
 #include "hermes/ui/scene/rounded_rect.hpp"
+#include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QtQuick/private/qquicktextinput_p.h>
@@ -32,7 +33,7 @@ TextField::TextField(QQuickItem* parent)
     connect(input_, &QQuickTextInput::accepted, this, &TextField::submitted);
     connect(input_, &QQuickItem::activeFocusChanged, this, [this](bool focused) {
         ground_->setBorder(focused ? colors::Ink : colors::Edge, focused ? 2 : 1);
-        ground_->setVisible(focused || !heading_);
+        ground_->setVisible(focused || !bare_);
         // After the tap that gave focus has placed the cursor.
         if (focused) QMetaObject::invokeMethod(input_, &QQuickTextInput::selectAll, Qt::QueuedConnection);
         emit focusChanged(focused);
@@ -46,18 +47,33 @@ void TextField::focusField() { input_->forceActiveFocus(Qt::TabFocusReason); }
 void TextField::leave() { input_->setFocus(false); }
 void TextField::setInputHints(Qt::InputMethodHints hints) { input_->setInputMethodHints(hints); }
 void TextField::setHeading() {
-    heading_ = true;
+    heading_ = bare_ = true;
     ground_->setX(-HEADING_INSET);
     ground_->setVisible(focused());
     input_->setFont(type::text(20, QFont::Bold));
     input_->setHAlign(QQuickTextInput::AlignLeft);
 }
+void TextField::setBig(double px) {
+    bare_ = true;
+    ground_->setVisible(focused());
+    input_->setFont(type::text(px, QFont::Bold));
+}
+void TextField::setSearch(const QString& hint) {
+    input_->setHAlign(QQuickTextInput::AlignLeft);
+    input_->setFont(type::text(17));
+    input_->setLeftPadding(16);
+    hint_ = new Text(hint, type::text(17), colors::Ink3, this);
+    hint_->setX(16);
+    connect(input_, &QQuickTextInput::textChanged, this, [this] { hint_->setVisible(input_->text().isEmpty()); });
+}
+double TextField::textWidth() const { return input_->contentWidth(); }
 bool TextField::focused() const { return input_->hasActiveFocus(); }
 
 void TextField::geometryChange(const QRectF& next, const QRectF& previous) {
     QQuickItem::geometryChange(next, previous);
     ground_->setSize(next.size() + QSizeF(heading_ ? 2 * HEADING_INSET : 0, 0));
     input_->setSize(next.size());
+    if (hint_) hint_->setY((next.height() - hint_->implicitHeight()) / 2);
 }
 
 }  // namespace hermes::ui

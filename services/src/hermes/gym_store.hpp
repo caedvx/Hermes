@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "hermes/exercise_library.hpp"
+
 #include <QDateTime>
 #include <QString>
 
@@ -19,7 +21,7 @@ struct GymExercise {
     bool operator==(const GymExercise&) const = default;
 };
 
-/// A named list of exercises. Each exercise belongs to one.
+/// A named list of exercises. One exercise can be in several and keeps one history.
 struct GymWorkout {
     std::int64_t id;
     QString name;
@@ -30,6 +32,13 @@ struct GymSet {
     std::optional<std::int64_t> grams;
     std::optional<int> reps;
     bool operator==(const GymSet&) const = default;
+};
+
+/// An exercise by name, as a workout is written down before it is stored.
+struct PlannedExercise {
+    QString name;
+    int sets = 4;
+    bool operator==(const PlannedExercise&) const = default;
 };
 
 struct GymDay {
@@ -67,21 +76,32 @@ public:
     void restoreWorkout(std::int64_t workout);
 
     std::vector<GymExercise> exercises(std::int64_t workout) const;
-    /// Taken out of the workout; their sets are still in the history.
-    std::vector<GymExercise> removed(std::int64_t workout) const;
+    /// At the end of the workout; one of that name keeps its history. Nothing changes when it is there already.
     std::int64_t addExercise(std::int64_t workout, const QString& name);
-    void remove(std::int64_t exercise);
-    /// Back into its workout, at its end.
-    void restore(std::int64_t exercise);
+    /// Its sets stay in the history.
+    void remove(std::int64_t workout, std::int64_t exercise);
     /// Up the workout for a negative `by`; stops at the ends.
-    void move(std::int64_t exercise, int by);
-    void setSets(std::int64_t exercise, int count);
+    void move(std::int64_t workout, std::int64_t exercise, int by);
+    /// Replaces a workout's name and exercises in one go, or makes a new one for workout 0. Returns the workout, or 0
+    /// when it is not in the list.
+    std::int64_t setWorkout(std::int64_t workout, const QString& name, const std::vector<PlannedExercise>& exercises);
+    void setSets(std::int64_t workout, std::int64_t exercise, int count);
+    /// Exercises the library does not know.
+    std::vector<QString> ownExercises() const;
+    /// For an exercise the library does not know.
+    void setMuscles(std::int64_t exercise, const std::vector<Muscle>& main);
     /// The sets done stay with the exercise.
     void rename(std::int64_t exercise, const QString& name);
     QString name(std::int64_t exercise) const;
 
-    /// A set with neither number is removed.
-    void save(const QString& day, std::int64_t exercise, int number, const GymSet& set);
+    /// A set with neither number is removed. The time is kept from when it was first stored.
+    void save(const QString& day, std::int64_t exercise, int number, const GymSet& set, std::int64_t timeMs = 0);
+    /// When the day's first set was stored; 0 when unknown.
+    std::int64_t startedMs(const QString& day) const;
+    /// The last day any exercise of the workout was done; empty when never.
+    QString lastDay(std::int64_t workout) const;
+    /// Sets each muscle worked from that day on. Assisting counts half.
+    std::map<Muscle, double> muscleSets(const QString& fromDay) const;
     GymSets sets(const QString& day, std::int64_t exercise) const;
     /// The latest day before `day` with that exercise.
     GymSets lastBefore(const QString& day, std::int64_t exercise) const;
@@ -100,8 +120,10 @@ public:
     void replaceFrom(const QString& path);
 
 private:
+    /// The exercise of that name, made when there is none.
+    std::int64_t exerciseNamed(const QString& name);
     void migrate();
-    void order(const std::vector<GymExercise>& exercises);
+    void order(std::int64_t workout, const std::vector<GymExercise>& exercises);
 
     QString connection_;
 };

@@ -32,10 +32,10 @@ void RestTimer::start() { setEnd(now_() + std::int64_t{length_} * 1000); }
 void RestTimer::stop() { setEnd(0); }
 
 void RestTimer::adjust(int seconds) {
-    if (running()) return setEnd(std::max(now_() + 1000, end_ + std::int64_t{seconds} * 1000));
-    over_ = false;
     length_ = std::clamp(length_ + seconds, STEP, LONGEST);
     store_.set(LENGTH, length_);
+    if (running()) return setEnd(std::max(now_() + 1000, end_ + std::int64_t{seconds} * 1000));
+    over_ = false;
     emit changed();
 }
 

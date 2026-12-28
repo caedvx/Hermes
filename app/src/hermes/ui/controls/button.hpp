@@ -11,9 +11,11 @@ class Text;
 class Button : public Pressable {
     Q_OBJECT
 public:
-    enum class Kind { Primary, Neutral };
+    /// Plain is its label alone, for what is seldom needed.
+    enum class Kind { Primary, Neutral, Plain };
     Button(const QString& label, Kind kind, QQuickItem* parent = nullptr);
     void setLabel(const QString& label);
+    QString label() const;
 
 protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override;

@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core CorePrivate Sql)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core CorePrivate Network Sql)
 set(CMAKE_AUTOMOC ON)
 
 add_library(hermes_services STATIC
+  src/hermes/coach.cpp src/hermes/coach.hpp
   src/hermes/fix_store.cpp src/hermes/fix_store.hpp
   src/hermes/gym_store.cpp src/hermes/gym_store.hpp
   src/hermes/location_source.hpp
@@ -12,7 +13,7 @@ add_library(hermes_services STATIC
   src/hermes/rest_timer.cpp src/hermes/rest_timer.hpp
   src/hermes/sql.hpp)
 target_include_directories(hermes_services PUBLIC src)
-target_link_libraries(hermes_services PUBLIC hermes_core Qt6::Core PRIVATE Qt6::Sql hermes_warnings)
+target_link_libraries(hermes_services PUBLIC hermes_core Qt6::Core Qt6::Network PRIVATE Qt6::Sql hermes_warnings)
 if(ANDROID)
   target_sources(hermes_services PRIVATE
     src/hermes/android/android_source.cpp src/hermes/android/android_source.hpp

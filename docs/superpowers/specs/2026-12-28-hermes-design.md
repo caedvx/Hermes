@@ -162,12 +162,17 @@ IDs are UUIDv7 made on the phone, so sessions can be uploaded later without renu
 - **Compete.** Challenges are scored against your own recent baseline so a runner and a lifter can share one. Separate boards cover distance and lifts. Imported and edited sessions are marked. The formula needs its own design.
 - **Plan.** Share a routine as a copy, schedule a session, answer yes or no, get a reminder.
 
-## Planned, not scheduled
+## Pulled forward from later stages
 
-Asked for by the owner on 2026-12-28. Neither is part of stage 0 or allowed to delay stage 1. Each gets its own design first.
+Asked for by the owner on 2026-12-28 and built the same day, ahead of stage 1.
 
-- **Muscle tracking.** Every exercise is assigned the muscles it targets, and a custom exercise can be given its own. The home screen shows a body diagram of which muscles have been trained today and how much. Only the muscle assignments belong in stage 1, so sessions logged before the diagram exists count in it. To design: how sets turn into a degree of training, how much an assisting muscle counts, whether cardio counts, and front and back views.
-- **AI help.** An assistant for anything the app covers: advice, planning, and reordering or editing a day such as leg day or chest day, for gym and cardio. It works on the user's own routines, history and, once it exists, muscle tracking. Proposed rules **(call)**: it shows a change and the user accepts it before anything is saved; it is optional, and logging works fully without it and offline; the app says what data leaves the phone before any does. To design: which model, who pays, where the key is kept, and how it handles pain and injury questions.
+- **Exercise library.** 148 exercises to pick from, each with its muscles and equipment. Nobody has to type or rename an exercise; one that is missing can still be added with muscles of its own.
+- **Muscle tracking.** The gym start shows a body from the front and behind, for today or the last seven days. A set counts one for each targeted muscle and a half for each assisting one; the colour is full from eight sets. Cardio does not count yet.
+- **AI help.** Questions about training, and workouts planned, changed or reordered, on OpenAI's `gpt-6-luna`.
+  - Optional, and paid by the user with their own key. The key is a file in the app's private storage, outside the gym log and its backup. On iPhone it should move to the Keychain.
+  - A question sends the workouts, the latest 21 gym days, sets per muscle and the library, with `store` off. Runs and location are never sent. The key page says so before the first question.
+  - It only suggests. A workout changes when the user accepts it, and logged sets cannot be changed at all.
+  - It does not diagnose pain or injury and points to a doctor or physiotherapist.
 
 ## Look
 
