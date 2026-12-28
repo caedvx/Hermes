@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <QAbstractAnimation>
+#include <functional>
+
+namespace hermes::ui {
+
+/// Spring parameters: damping ratio (1 = no overshoot) and stiffness (unit mass).
+struct SpringSpec {
+    double dampingRatio;
+    double stiffness;
+};
+
+namespace springs {
+/// Interruptible settle for anything the user can redirect mid-motion; lands like expo-out, no bounce.
+inline constexpr SpringSpec SETTLE{1.0, 380};
+}  // namespace springs
+
+/// A number that springs toward its target, keeping its velocity when retargeted. Runs on Qt's animation clock
+/// (vsync), calling `apply` every frame until it settles. HERMES_SLOWMO slows it down.
+class Spring : public QAbstractAnimation {
+    Q_OBJECT
+
+public:
+    Spring(double initial, SpringSpec spec, std::function<void(double)> apply, QObject* parent);
+
+    void setSpec(SpringSpec spec) { spec_ = spec; }
+    void to(double target);
+    void jump(double value);
+    double value() const { return value_; }
+    double target() const { return target_; }
+    int duration() const override { return -1; }
+
+protected:
+    void updateCurrentTime(int ms) override;
+
+private:
+    SpringSpec spec_;
+    std::function<void(double)> apply_;
+    double value_;
+    double velocity_ = 0;
+    double target_;
+    int lastMs_ = 0;
+};
+
+}  // namespace hermes::ui

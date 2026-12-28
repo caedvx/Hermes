@@ -79,3 +79,15 @@ TEST_CASE("a second start does not open a second recording") {
     recorder.finish();
     CHECK_FALSE(store.unfinished().has_value());
 }
+
+TEST_CASE("a recording left open by a crash can be finished without going on") {
+    QTemporaryDir dir;
+    FixStore store(dir.filePath("proof.db"));
+    store.begin(0);
+    ReplaySource source({}, 1);
+    Recorder recorder(store, source);
+    CHECK(recorder.interrupted());
+    recorder.finish();
+    CHECK_FALSE(recorder.interrupted());
+    CHECK_FALSE(store.unfinished().has_value());
+}

@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# QuickPrivate: the text input has no public C++ class.
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickPrivate ShaderTools)
+set(CMAKE_AUTOMOC ON)
+
+file(GLOB_RECURSE ui_sources CONFIGURE_DEPENDS src/hermes/ui/*.cpp src/hermes/ui/*.hpp)
+add_library(hermes_ui STATIC ${ui_sources})
+target_include_directories(hermes_ui PUBLIC src)
+target_link_libraries(hermes_ui PUBLIC Qt6::Quick PRIVATE Qt6::QuickPrivate hermes_warnings)
+
+qt_add_shaders(hermes_ui "hermes_shaders" BATCHABLE
+  GLSL "300es,120,150"
+  PREFIX "/shaders" BASE shaders
+  FILES shaders/rounded.vert shaders/rounded.frag)
+qt_add_resources(hermes_ui "hermes_fonts" PREFIX "/"
+  FILES fonts/geist_medium.ttf fonts/geist_semi_bold.ttf fonts/geist_bold.ttf)
+
+add_library(hermes_proof_screens STATIC
+  proof/frame_meter.cpp proof/frame_meter.hpp
+  proof/proof_window.cpp proof/proof_window.hpp
+  proof/record_screen.cpp proof/record_screen.hpp
+  proof/sets_screen.cpp proof/sets_screen.hpp)
+target_include_directories(hermes_proof_screens PUBLIC proof)
+target_link_libraries(hermes_proof_screens PUBLIC hermes_ui hermes_services PRIVATE hermes_warnings)
+
+qt_add_executable(hermes-proof proof/main.cpp)
+target_link_libraries(hermes-proof PRIVATE hermes_proof_screens hermes_warnings)
+
+if(NOT HERMES_PHONE)
+  add_subdirectory(tests)
+endif()

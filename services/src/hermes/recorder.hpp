@@ -16,7 +16,9 @@ public:
     void start();
     /// Goes on with the recording a crash left open, if there is one.
     void resume();
+    /// Closes the open recording, including one a crash left behind.
     void finish();
+    bool interrupted() const;
     bool active() const { return recording_.has_value(); }
     LocationState state() const { return source_.state(); }
     TrackReport report() const { return hermes::report(fixes_); }

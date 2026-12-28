@@ -28,11 +28,13 @@ void Recorder::resume() {
 }
 
 void Recorder::finish() {
-    if (recording_) store_.finish(*recording_);
+    if (const auto open = recording_ ? recording_ : store_.unfinished()) store_.finish(*open);
     recording_.reset();
     source_.stop();
     emit changed();
 }
+
+bool Recorder::interrupted() const { return !recording_ && store_.unfinished().has_value(); }
 
 void Recorder::sourceChanged(LocationState state) {
     if (state == LocationState::Recording && !recording_)
