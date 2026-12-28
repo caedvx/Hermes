@@ -20,4 +20,16 @@ inline QSqlQuery run(const QString& connection, const char* sql, const QVariantL
     return query;
 }
 
+template <typename Act>
+void transaction(const QString& connection, Act act) {
+    run(connection, "BEGIN IMMEDIATE");
+    try {
+        act();
+        run(connection, "COMMIT");
+    } catch (...) {
+        QSqlQuery(QSqlDatabase::database(connection)).exec("ROLLBACK");
+        throw;
+    }
+}
+
 }  // namespace hermes::sql

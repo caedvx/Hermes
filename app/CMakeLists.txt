@@ -34,6 +34,7 @@ qt_add_resources(hermes_map "hermes_map_styles" PREFIX "/map" BASE src/hermes/ma
 
 add_library(hermes_proof_screens STATIC
   proof/frame_meter.cpp proof/frame_meter.hpp
+  proof/history_screen.cpp proof/history_screen.hpp
   proof/map_screen.cpp proof/map_screen.hpp
   proof/proof_window.cpp proof/proof_window.hpp
   proof/record_screen.cpp proof/record_screen.hpp

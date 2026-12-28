@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "hermes/gym_store.hpp"
 
+#include "hermes/sql.hpp"
+
+#include <QFile>
 #include <QTemporaryDir>
 #include <catch2/catch_test_macros.hpp>
 
@@ -12,12 +15,12 @@ TEST_CASE("a new gym log has a routine to start from, and starts it once") {
     std::int64_t first = 0;
     {
         GymStore store(path);
-        REQUIRE(store.exercises().size() == 6);
-        first = store.exercises().front().id;
+        REQUIRE(store.exercises(1).size() == 6);
+        first = store.exercises(1).front().id;
         store.rename(first, "Front squat");
-        store.addExercise("Curl");
+        store.addExercise(1, "Curl");
     }
-    const auto exercises = GymStore(path).exercises();
+    const auto exercises = GymStore(path).exercises(1);
     REQUIRE(exercises.size() == 7);
     CHECK(exercises.front() == GymExercise{first, "Front squat"});
     CHECK(exercises.back().name == "Curl");
@@ -60,4 +63,127 @@ TEST_CASE("a cleared set does not count as a session") {
 TEST_CASE("a session that runs past midnight stays on its day") {
     CHECK(gymDay(QDateTime(QDate(2026, 12, 29), QTime(0, 30))) == "2026-12-28");
     CHECK(gymDay(QDateTime(QDate(2026, 12, 29), QTime(4, 0))) == "2026-12-29");
+}
+
+TEST_CASE("a log from the first gym version keeps its names and sets") {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("gym.db");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "old");
+        db.setDatabaseName(path);
+        REQUIRE(db.open());
+        sql::run("old", "CREATE TABLE gym_exercise(id INTEGER PRIMARY KEY, name TEXT NOT NULL)");
+        sql::run("old", "CREATE TABLE gym_set(day TEXT NOT NULL, exercise INTEGER NOT NULL REFERENCES gym_exercise(id), "
+                        "number INTEGER NOT NULL, grams INTEGER, reps INTEGER, PRIMARY KEY(exercise, day, number)) "
+                        "WITHOUT ROWID");
+        sql::run("old", "INSERT INTO gym_exercise(name) VALUES('Curl'), ('Dip')");
+        sql::run("old", "INSERT INTO gym_set VALUES('2026-12-28', 2, 1, 20000, 9)");
+    }
+    QSqlDatabase::removeDatabase("old");
+    GymStore store(path);
+    CHECK(store.workouts() == std::vector<GymWorkout>{{1, "My workout"}});
+    CHECK(store.exercises(1) == std::vector<GymExercise>{{1, "Curl", 4}, {2, "Dip", 4}});
+    CHECK(store.sets("2026-12-28", 2) == GymSets{{1, {20'000, 9}}});
+}
+
+TEST_CASE("the routine can be reordered, cut and brought back") {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("gym.db");
+    const auto ids = [](const std::vector<GymExercise>& all) {
+        std::vector<std::int64_t> out;
+        for (const GymExercise& each : all) out.push_back(each.id);
+        return out;
+    };
+    {
+        GymStore store(path);
+        store.move(3, -1);
+        store.move(1, -1);
+        store.move(6, 5);
+        store.remove(2);
+        store.setSets(1, 6);
+        CHECK(ids(store.removed(1)) == std::vector<std::int64_t>{2});
+    }
+    GymStore store(path);
+    CHECK(ids(store.exercises(1)) == std::vector<std::int64_t>{1, 3, 4, 5, 6});
+    CHECK(store.exercises(1).front().sets == 6);
+    store.restore(2);
+    CHECK(ids(store.exercises(1)) == std::vector<std::int64_t>{1, 3, 4, 5, 6, 2});
+}
+
+TEST_CASE("history shows the newest day first, removed exercises too") {
+    QTemporaryDir dir;
+    GymStore store(dir.filePath("gym.db"));
+    store.save("2026-12-24", 1, 1, {80'000, 8});
+    store.save("2026-12-28", 1, 1, {80'000, 8});
+    store.save("2026-12-28", 1, 2, {85'000, 6});
+    store.save("2026-12-28", 2, 1, {60'000, 8});
+    store.remove(2);
+    CHECK(store.history(10) == std::vector<GymDay>{
+        {"2026-12-28", {{"Squat", {{80'000, 8}, {85'000, 6}}}, {"Bench press", {{60'000, 8}}}}},
+        {"2026-12-24", {{"Squat", {{80'000, 8}}}}}});
+    CHECK(store.history(1).size() == 1);
+}
+
+TEST_CASE("a backup brings everything back into an empty log") {
+    QTemporaryDir dir;
+    const QString backup = dir.filePath("backup.db");
+    {
+        GymStore store(dir.filePath("gym.db"));
+        const std::int64_t before = store.changes();
+        store.rename(1, "Leg press");
+        store.addExercise(store.addWorkout("Arms"), "Curl");
+        store.save("2026-12-28", 1, 1, {80'000, 8});
+        CHECK(store.changes() > before);
+        store.copyTo(backup);
+        store.copyTo(backup);
+    }
+    GymStore fresh(dir.filePath("new.db"));
+    fresh.replaceFrom(backup);
+    CHECK(fresh.name(1) == "Leg press");
+    CHECK(fresh.workouts().back().name == "Arms");
+    CHECK(fresh.exercises(2).front().name == "Curl");
+    CHECK(fresh.sets("2026-12-28", 1) == GymSets{{1, {80'000, 8}}});
+}
+
+TEST_CASE("a file that is no gym log changes nothing") {
+    QTemporaryDir dir;
+    GymStore store(dir.filePath("gym.db"));
+    store.save("2026-12-28", 1, 1, {80'000, 8});
+    QFile photo(dir.filePath("photo.jpg"));
+    REQUIRE(photo.open(QIODevice::WriteOnly));
+    photo.write(QByteArray(5000, 'x'));
+    photo.close();
+    CHECK_THROWS_AS(store.replaceFrom(photo.fileName()), std::runtime_error);
+    CHECK(store.exercises(1).size() == 6);
+    CHECK(store.sets("2026-12-28", 1).size() == 1);
+    store.copyTo(dir.filePath("still-works.db"));
+}
+
+TEST_CASE("workouts keep their own exercises, and come back with them") {
+    QTemporaryDir dir;
+    GymStore store(dir.filePath("gym.db"));
+    const std::int64_t legs = store.addWorkout("Leg");
+    store.renameWorkout(legs, "Legs");
+    const std::int64_t press = store.addExercise(legs, "Leg press");
+    const std::int64_t curl = store.addExercise(legs, "Leg curl");
+    store.move(curl, -1);
+    CHECK(store.exercises(legs) == std::vector<GymExercise>{{curl, "Leg curl"}, {press, "Leg press"}});
+    CHECK(store.exercises(1).size() == 6);
+    store.removeWorkout(legs);
+    CHECK(store.workouts().size() == 1);
+    CHECK(store.removedWorkouts() == std::vector<GymWorkout>{{legs, "Legs"}});
+    store.restoreWorkout(legs);
+    CHECK(store.workouts().back() == GymWorkout{legs, "Legs"});
+    CHECK(store.exercises(legs).size() == 2);
+}
+
+TEST_CASE("an empty file is no backup") {
+    QTemporaryDir dir;
+    GymStore store(dir.filePath("gym.db"));
+    store.addWorkout("Legs");
+    QFile empty(dir.filePath("empty.db"));
+    REQUIRE(empty.open(QIODevice::WriteOnly));
+    empty.close();
+    CHECK_THROWS_AS(store.replaceFrom(empty.fileName()), std::runtime_error);
+    CHECK(store.workouts().size() == 2);
 }

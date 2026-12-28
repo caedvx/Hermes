@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "history_screen.hpp"
 #include "map_screen.hpp"
 #include "proof_window.hpp"
 #include "record_screen.hpp"
@@ -9,8 +10,10 @@
 #include "hermes/map/map_style.hpp"
 #include "hermes/recorder.hpp"
 #include "hermes/replay_source.hpp"
+#include "hermes/rest_timer.hpp"
 #if defined(Q_OS_ANDROID)
 #include "hermes/android/android_source.hpp"
+#include "hermes/android/gym_phone.hpp"
 #elif defined(Q_OS_IOS)
 #include "hermes/ios/ios_source.hpp"
 #endif
@@ -24,6 +27,7 @@
 #include <QTimer>
 
 #include <memory>
+#include <stdexcept>
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
@@ -67,14 +71,56 @@ int main(int argc, char** argv) {
     QObject::connect(&window, &hermes::proof::ProofWindow::openSettings, [] { hermes::IosSource::openSettings(); });
 #endif
     hermes::GymStore gym(folder + QStringLiteral("/gym.db"));
-    auto* sets = new hermes::proof::SetsScreen(gym, hermes::gymDay(QDateTime::currentDateTime()));
-    QObject::connect(&app, &QGuiApplication::applicationStateChanged, sets, [sets](Qt::ApplicationState state) {
+    hermes::RestTimer rest(gym);
+    auto* sets = new hermes::proof::SetsScreen(gym, rest, hermes::gymDay(QDateTime::currentDateTime()));
+    auto* history = new hermes::proof::HistoryScreen(gym);
+    const auto backUp = [&gym, folder, history] {
+        const QString copy = folder + QStringLiteral("/gym-backup.db");
+        bool saved = false;
+        try {
+            gym.copyTo(copy);
+#if defined(Q_OS_ANDROID)
+            saved = hermes::phone::saveToDownloads(copy, QStringLiteral("hermes-gym.db"));
+            history->setNotice(saved ? QStringLiteral("Backed up to Download/Hermes")
+                                     : QStringLiteral("The phone refused the backup"));
+#else
+            saved = true;
+            history->setNotice(QStringLiteral("Backed up to %1").arg(copy));
+#endif
+        } catch (const std::runtime_error&) {
+            history->setNotice(QStringLiteral("Backup failed"));
+        }
+        return saved;
+    };
+    QObject::connect(history, &hermes::proof::HistoryScreen::backUp, history, backUp);
+#if defined(Q_OS_ANDROID)
+    QObject::connect(&rest, &hermes::RestTimer::scheduled, [](qint64 end) { hermes::phone::restEndsAt(end); });
+    QObject::connect(history, &hermes::proof::HistoryScreen::restore, history, [&gym, folder, history, sets] {
+        const QString picked = folder + QStringLiteral("/gym-picked.db");
+        hermes::phone::pickFile(picked, [&gym, folder, history, sets, picked](bool copied) {
+            try {
+                if (!copied) throw std::runtime_error("not copied");
+                gym.copyTo(folder + QStringLiteral("/gym-before-restore.db"));
+                gym.replaceFrom(picked);
+                sets->rebuild();
+                history->rebuild();
+                history->setNotice(QStringLiteral("Restored"));
+            } catch (const std::runtime_error&) {
+                history->setNotice(QStringLiteral("That file is no Hermes backup. Nothing changed."));
+            }
+        });
+    });
+#endif
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, sets,
+                     [&gym, sets, backUp, saved = gym.changes()](Qt::ApplicationState state) mutable {
         if (state == Qt::ApplicationActive) sets->setDay(hermes::gymDay(QDateTime::currentDateTime()));
+        else if (const std::int64_t now = gym.changes(); now != saved && backUp()) saved = now;
     });
     window.addTab(QStringLiteral("Sets"), sets);
     QObject::connect(&window, &hermes::proof::ProofWindow::laidOut, sets, [sets](std::optional<double> top) {
         sets->setKeyboardTop(top ? std::optional(sets->mapFromScene(QPointF(0, *top)).y()) : std::nullopt);
     });
+    window.addTab(QStringLiteral("History"), history);
     auto* map = new hermes::proof::MapScreen;
     window.addTab(QStringLiteral("Map"), map);
     window.show(arguments.value(tab).toInt());
