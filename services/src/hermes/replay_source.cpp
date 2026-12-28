@@ -18,8 +18,11 @@ void ReplaySource::stop() { setState(LocationState::Stopped); }
 void ReplaySource::setState(LocationState state) {
     if (state == state_) return;
     state_ = state;
-    if (state == LocationState::Recording) schedule();
-    else timer_.stop();
+    if (state == LocationState::Recording) {
+        schedule();
+    } else {
+        timer_.stop();
+    }
     emit stateChanged(state);
 }
 
