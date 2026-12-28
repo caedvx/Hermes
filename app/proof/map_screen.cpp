@@ -194,7 +194,7 @@ void MapScreen::finishMeasuring() {
     const auto ms = [](double value) { return QString::number(value, 'f', 1); };
     result_->setText(QStringLiteral("95% within %1 ms, usual %2, worst %3")
                          .arg(ms(stats.p95Ms), ms(stats.medianMs), ms(stats.worstMs)));
-    parts_->setText(QStringLiteral("%1 frames; 95%: %2").arg(stats.frames).arg(partTexts_.join(QStringLiteral(", "))));
+    parts_->setText(QStringLiteral("%1 frames: %2").arg(stats.frames).arg(partTexts_.join(QStringLiteral(", "))));
     measure_->setEnabled(true);
     emit measured(stats);
 }

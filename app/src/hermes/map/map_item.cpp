@@ -69,7 +69,7 @@ MapItem::~MapItem() = default;
 void MapItem::open() {
     if (d_->map || !window() || width() < 1 || height() < 1) return;
     d_->map = std::make_shared<QMapLibre::Map>(nullptr, settings(), size().toSize().expandedTo({MIN_SIDE, MIN_SIDE}),
-                                               window()->effectiveDevicePixelRatio());
+                                               std::min(2.0, window()->effectiveDevicePixelRatio()));
     connect(d_->map.get(), &QMapLibre::Map::needsRendering, this, &QQuickItem::update);
     connect(d_->map.get(), &QMapLibre::Map::mapChanged, this, [this](QMapLibre::Map::MapChange change) {
         if (change == QMapLibre::Map::MapChangeDidFinishLoadingStyle) {
@@ -137,7 +137,7 @@ QSGNode* MapItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     }
     auto* node = static_cast<TextureNode*>(old);
     const QSize wanted = size().toSize().expandedTo({MIN_SIDE, MIN_SIDE});
-    const double ratio = window()->effectiveDevicePixelRatio();
+    const double ratio = std::min(2.0, window()->effectiveDevicePixelRatio());
     if (!node) node = new TextureNode(d_->map, wanted, ratio);
     node->resize(wanted, ratio, window());
     node->render(window());
