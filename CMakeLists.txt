@@ -34,3 +34,4 @@ if(NOT HERMES_PHONE)
 endif()
 
 add_subdirectory(core)
+add_subdirectory(services)
