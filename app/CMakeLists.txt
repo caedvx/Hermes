@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # QuickPrivate: the text input has no public C++ class.
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickPrivate ShaderTools)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickPrivate ShaderTools Sql)
 set(CMAKE_AUTOMOC ON)
 
 file(GLOB_RECURSE ui_sources CONFIGURE_DEPENDS src/hermes/ui/*.cpp src/hermes/ui/*.hpp)
@@ -42,7 +42,8 @@ target_include_directories(hermes_proof_screens PUBLIC proof)
 target_link_libraries(hermes_proof_screens PUBLIC hermes_ui hermes_map hermes_services PRIVATE hermes_warnings)
 
 qt_add_executable(hermes-proof proof/main.cpp)
-target_link_libraries(hermes-proof PRIVATE hermes_proof_screens hermes_warnings)
+# Sql by name: Qt packages a module's plugins, here the SQLite driver, only for modules the program itself links.
+target_link_libraries(hermes-proof PRIVATE hermes_proof_screens hermes_warnings Qt6::Sql)
 if(ANDROID)
   include(android.cmake)
 elseif(IOS)

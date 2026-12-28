@@ -30,6 +30,8 @@ cmake --build "$dir" --target apk -j3
 flock -u 9
 
 apk=$dir/app/android-build/hermes-proof.apk
+# Without the driver the app builds and installs, then stops at launch.
+unzip -l "$apk" | grep -q sqldrivers_qsqlite || { echo "The APK has no SQLite driver." >&2; exit 1; }
 echo "APK: $apk ($(du -h "$apk" | cut -f1))"
 
 if [ "${1:-}" = install ]; then
