@@ -10,10 +10,3 @@
 | OpenSSL 3 (`arm64-v8a/libssl_3.so`, `libcrypto_3.so`) | `~/.local/share/apollo-android/openssl` | CMake option `HERMES_ANDROID_OPENSSL` |
 
 The OpenSSL files are the ones Qt recommends, from [KDAB's android_openssl](https://github.com/KDAB/android_openssl).
-
-The app takes the desktop options over adb:
-
-```sh
-adb shell am start -n com.caedvx.hermes.proof/org.qtproject.qt.android.bindings.QtActivity \
-  -e applicationArguments "'--tab 2 --streets --measure'"
-```

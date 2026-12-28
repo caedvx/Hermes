@@ -67,6 +67,9 @@ int main(int argc, char** argv) {
 #endif
     auto* sets = new hermes::proof::SetsScreen;
     window.addTab(QStringLiteral("Sets"), sets);
+    QObject::connect(&window, &hermes::proof::ProofWindow::laidOut, sets, [sets](std::optional<double> top) {
+        sets->setKeyboardTop(top ? std::optional(sets->mapFromScene(QPointF(0, *top)).y()) : std::nullopt);
+    });
     auto* map = new hermes::proof::MapScreen;
     window.addTab(QStringLiteral("Map"), map);
     window.show(arguments.value(tab).toInt());

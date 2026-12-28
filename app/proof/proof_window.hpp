@@ -18,6 +18,10 @@ namespace hermes::proof {
 
 class TabButton;
 
+/// Where a keyboard on screen starts. Some phones shrink the window or its safe area to make room, others lay the
+/// keyboard over it, so the higher edge counts. Android also drops the safe area for a moment when focus moves.
+double keyboardEdge(double height, double safeBottom, const QRectF& keyboard);
+
 /// Where the keyboard starts, in window coordinates; nothing while it is hidden.
 std::optional<double> keyboardTop(const QQuickWindow& window);
 
@@ -31,6 +35,8 @@ public:
 
 signals:
     void openSettings();
+    /// After every layout, once the pages have their new size; in window coordinates.
+    void laidOut(std::optional<double> keyboardTop);
 
 protected:
     void resizeEvent(QResizeEvent* event) override;

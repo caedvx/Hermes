@@ -48,7 +48,6 @@ private:
     void wire(ui::TextField* field);
     void step(int by);
     void reveal(ui::TextField* field);
-    void followKeyboard();
     void place();
 
     ui::ScrollView* view_;

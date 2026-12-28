@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "sets_screen.hpp"
 
-#include "proof_window.hpp"
-
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/controls/text_field.hpp"
 #include "hermes/ui/scene/rounded_rect.hpp"
@@ -10,8 +8,6 @@
 #include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
-#include <QGuiApplication>
-#include <QInputMethod>
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -24,6 +20,8 @@ using namespace hermes::ui;
 
 namespace {
 
+/// No selection handles and no Cut and Copy menu over the numbers.
+constexpr Qt::InputMethodHints PLAIN = Qt::ImhNoTextHandles | Qt::ImhNoEditMenu;
 constexpr double CLEAR = 12;
 constexpr double ROW = 56;
 constexpr double HEAD = 64;
@@ -99,9 +97,6 @@ SetsScreen::SetsScreen(QQuickItem* parent)
     connect(done_, &Pressable::clicked, this, [this] {
         if (current_) current_->leave();
     });
-    const QInputMethod* input = QGuiApplication::inputMethod();
-    connect(input, &QInputMethod::keyboardRectangleChanged, this, &SetsScreen::followKeyboard);
-    connect(input, &QInputMethod::visibleChanged, this, &SetsScreen::followKeyboard);
 }
 
 void SetsScreen::addSet(double y, int number, std::int64_t grams, int count) {
@@ -115,8 +110,8 @@ void SetsScreen::addSet(double y, int number, std::int64_t grams, int count) {
 
     auto* weight = new TextField(content);
     auto* reps = new TextField(content);
-    weight->setInputHints(Qt::ImhFormattedNumbersOnly);
-    reps->setInputHints(Qt::ImhDigitsOnly);
+    weight->setInputHints(Qt::ImhFormattedNumbersOnly | PLAIN);
+    reps->setInputHints(Qt::ImhDigitsOnly | PLAIN);
     weight->setText(kilos(grams));
     reps->setText(QString::number(count));
     weight->setPosition(QPointF(WEIGHT_X, y + (ROW - touch::TARGET) / 2));
@@ -171,13 +166,8 @@ void SetsScreen::reveal(TextField* field) {
     view_->scrollTo(offsetToClear(view_->offset(), top, top + field->height(), *keyboardTop_ - BAR), true);
 }
 
-void SetsScreen::followKeyboard() {
-    if (!window() || !isVisible()) return;
-    const auto top = keyboardTop(*window());
-    setKeyboardTop(top ? std::optional(mapFromScene(QPointF(0, *top)).y()) : std::nullopt);
-}
-
 void SetsScreen::setKeyboardTop(std::optional<double> top) {
+    if (keyboardTop_ == top) return;
     keyboardTop_ = top;
     place();
     if (current_) reveal(current_);

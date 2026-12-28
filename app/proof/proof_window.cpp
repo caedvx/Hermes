@@ -11,6 +11,8 @@
 #include <QGuiApplication>
 #include <QInputMethod>
 
+#include <algorithm>
+
 namespace hermes::proof {
 
 using namespace hermes::ui;
@@ -19,13 +21,21 @@ namespace {
 constexpr double BAR = 60;
 }
 
+double keyboardEdge(double height, double safeBottom, const QRectF& keyboard) {
+    const double clear = height - safeBottom;
+    return keyboard.isEmpty() ? clear : std::min(clear, keyboard.top());
+}
+
 std::optional<double> keyboardTop(const QQuickWindow& window) {
     const QInputMethod* input = QGuiApplication::inputMethod();
     if (!input->isVisible()) return std::nullopt;
-    // keyboardRectangle() is in the focused field's coordinates.
-    const QRectF rect = input->inputItemTransform().mapRect(input->keyboardRectangle());
-    if (rect.isEmpty() || rect.top() >= window.height()) return std::nullopt;
-    return rect.top();
+    QRectF rect = input->keyboardRectangle();
+#ifdef Q_OS_ANDROID
+    // Android's come in physical pixels, against the documentation.
+    const double ratio = window.devicePixelRatio();
+    rect = QRectF(rect.topLeft() / ratio, rect.size() / ratio);
+#endif
+    return keyboardEdge(window.height(), window.safeAreaMargins().bottom(), rect);
 }
 
 class TabButton : public Pressable {
@@ -66,6 +76,9 @@ ProofWindow::ProofWindow(Recorder& recorder) : line_(new RoundedRect(contentItem
     connect(record, &RecordScreen::openSettings, this, &ProofWindow::openSettings);
     addTab(QStringLiteral("Record"), record);
     connect(this, &QWindow::safeAreaMarginsChanged, this, &ProofWindow::place);
+    const QInputMethod* input = QGuiApplication::inputMethod();
+    connect(input, &QInputMethod::keyboardRectangleChanged, this, &ProofWindow::place);
+    connect(input, &QInputMethod::visibleChanged, this, &ProofWindow::place);
 }
 
 void ProofWindow::addTab(const QString& name, QQuickItem* page) {
@@ -96,16 +109,22 @@ void ProofWindow::resizeEvent(QResizeEvent* event) {
 void ProofWindow::place() {
     const QMarginsF safe = safeAreaMargins();
     const double wide = width() - safe.left() - safe.right();
+    // While typing the page gets the tabs' room.
+    const std::optional<double> keyboard = keyboardTop(*this);
     const double barTop = height() - safe.bottom() - BAR;
+    const double pageBottom = keyboard.value_or(barTop);
+    line_->setVisible(!keyboard);
     line_->setPosition(QPointF(0, barTop));
     line_->setSize(QSizeF(width(), 1));
     const double each = wide / static_cast<double>(tabs_.size());
     for (std::size_t i = 0; i < tabs_.size(); ++i) {
         tabs_[i].page->setPosition(QPointF(safe.left(), safe.top()));
-        tabs_[i].page->setSize(QSizeF(wide, barTop - safe.top()));
+        tabs_[i].page->setSize(QSizeF(wide, pageBottom - safe.top()));
+        tabs_[i].button->setVisible(!keyboard);
         tabs_[i].button->setPosition(QPointF(safe.left() + each * static_cast<double>(i), barTop));
         tabs_[i].button->setSize(QSizeF(each, BAR));
     }
+    emit laidOut(keyboard);
 }
 
 }  // namespace hermes::proof
