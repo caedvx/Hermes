@@ -6,7 +6,10 @@
 #include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
+#include <QFontMetricsF>
+
 #include <cstdlib>
+#include <span>
 
 namespace hermes::proof {
 
@@ -43,6 +46,7 @@ RecordScreen::RecordScreen(Recorder& recorder, QQuickItem* parent)
     : QQuickItem(parent),
       recorder_(recorder),
       title_(new Text({}, type::text(17, QFont::DemiBold), colors::Ink2, this)),
+      titleRest_(new Text({}, type::text(17, QFont::DemiBold), colors::Ink2, this)),
       distance_(new Text({}, type::text(88, QFont::Bold), colors::Ink, this)),
       unit_(new Text(QStringLiteral("km"), type::text(22, QFont::DemiBold), colors::Ink3, this)),
       start_(new Button(QStringLiteral("Start"), Button::Kind::Primary, this)),
@@ -65,14 +69,20 @@ RecordScreen::RecordScreen(Recorder& recorder, QQuickItem* parent)
     refresh();
 }
 
-QString RecordScreen::title() const { return title_->text(); }
+QString RecordScreen::title() const { return message_; }
 
 bool RecordScreen::offersSettings() const {
     return recorder_.state() == LocationState::Denied || recorder_.state() == LocationState::Approximate;
 }
 
+bool RecordScreen::offersFinish() const {
+    const LocationState state = recorder_.state();
+    return recorder_.active() || recorder_.interrupted() || state == LocationState::Starting ||
+           state == LocationState::ServicesOff;
+}
+
 void RecordScreen::refresh() {
-    title_->setText(titleFor(recorder_));
+    message_ = titleFor(recorder_);
     const TrackReport report = recorder_.report();
     distance_->setText(QString::number(report.meters / 1000, 'f', 2));
     facts_[0].value->setText(clockText(report.durationMs));
@@ -86,7 +96,7 @@ void RecordScreen::refresh() {
     retry_->setVisible(offersSettings());
     resume_->setVisible(cutOff && idle);
     start_->setVisible(!recorder_.active() && !cutOff && idle);
-    finish_->setVisible(recorder_.active() || cutOff || !idle);
+    finish_->setVisible(offersFinish());
     crash_->setVisible(recorder_.active() && recorder_.state() == LocationState::Recording);
     place();
 }
@@ -102,11 +112,21 @@ void RecordScreen::itemChange(ItemChange change, const ItemChangeData& data) {
     if (change == ItemVisibleHasChanged && data.boolValue) refresh();
 }
 
+void RecordScreen::placeTitle(double left, double width) {
+    const QFontMetricsF metrics(type::text(17, QFont::DemiBold));
+    qsizetype cut = message_.size();
+    while (cut > 0 && metrics.horizontalAdvance(message_.left(cut)) > width) cut = message_.lastIndexOf(u' ', cut - 1);
+    if (cut <= 0) cut = message_.size();
+    title_->setText(message_.left(cut));
+    titleRest_->setText(message_.mid(cut).trimmed());
+    title_->setPosition(QPointF(left, titleRest_->text().isEmpty() ? 28 : 16));
+    titleRest_->setPosition(QPointF(left, 16 + title_->implicitHeight()));
+}
+
 void RecordScreen::place() {
     const double left = touch::GUTTER;
     const double right = width() - touch::GUTTER;
-    title_->setPosition(QPointF(left, 28));
-    title_->setWidth(right - left);
+    placeTitle(left, right - left);
     distance_->setPosition(QPointF(left - 4, 60));
     unit_->setPosition(QPointF(left + distance_->implicitWidth() + 4,
                                60 + distance_->implicitHeight() * 0.78 - unit_->implicitHeight() * 0.78));
@@ -121,13 +141,24 @@ void RecordScreen::place() {
     std::vector<Button*> shown;
     for (Button* button : {start_, resume_, settings_, retry_, finish_, crash_})
         if (button->isVisible()) shown.push_back(button);
-    if (shown.empty()) return;
-    const double each = (right - left - 12 * static_cast<double>(shown.size() - 1)) / static_cast<double>(shown.size());
-    double x = left;
-    for (Button* button : shown) {
-        button->setPosition(QPointF(x, height() - 56 - 20));
-        button->setSize(QSizeF(each, 56));
-        x += each + 12;
+    const auto row = [&](std::span<Button* const> buttons, double y) {
+        const double count = static_cast<double>(buttons.size());
+        const double each = (right - left - 12 * (count - 1)) / count;
+        double x = left;
+        for (Button* button : buttons) {
+            button->setPosition(QPointF(x, y));
+            button->setSize(QSizeF(each, 56));
+            x += each + 12;
+        }
+    };
+    const std::span<Button* const> all(shown);
+    const double bottom = height() - 56 - 20;
+    // Three words do not fit beside each other; the first gets its own row.
+    if (all.size() > 2) {
+        row(all.first(1), bottom - 56 - 12);
+        row(all.subspan(1), bottom);
+    } else if (!all.empty()) {
+        row(all, bottom);
     }
 }
 

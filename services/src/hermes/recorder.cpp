@@ -10,6 +10,7 @@ namespace hermes {
 Recorder::Recorder(FixStore& store, LocationSource& source) : store_(store), source_(source) {
     connect(&source_, &LocationSource::stateChanged, this, &Recorder::sourceChanged);
     connect(&source_, &LocationSource::fix, this, &Recorder::add);
+    if (const auto cutOff = store_.unfinished()) fixes_ = store_.fixes(*cutOff);
 }
 
 void Recorder::start() {

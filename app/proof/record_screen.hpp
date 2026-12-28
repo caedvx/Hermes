@@ -26,6 +26,7 @@ public:
     explicit RecordScreen(Recorder& recorder, QQuickItem* parent = nullptr);
     QString title() const;
     bool offersSettings() const;
+    bool offersFinish() const;
 
 signals:
     void openSettings();
@@ -37,13 +38,17 @@ protected:
 private:
     void refresh();
     void place();
+    void placeTitle(double left, double width);
 
     struct Fact {
         ui::Text* name;
         ui::Text* value;
     };
     Recorder& recorder_;
+    QString message_;
+    /// The message on two lines when one is too short.
     ui::Text* title_;
+    ui::Text* titleRest_;
     ui::Text* distance_;
     ui::Text* unit_;
     std::array<Fact, 4> facts_;

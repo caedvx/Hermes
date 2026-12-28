@@ -41,6 +41,10 @@
             <meta-data
                 android:name="android.app.arguments"
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
+            <!-- Otherwise Qt stops its event loop with the screen off, and no fix reaches the disk. -->
+            <meta-data
+                android:name="android.app.background_running"
+                android:value="true" />
         </activity>
         <service
             android:name="com.caedvx.hermes.LocationService"

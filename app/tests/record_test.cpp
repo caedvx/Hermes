@@ -60,6 +60,28 @@ TEST_CASE("a recording left open is offered again") {
     CHECK(screen.title() == "Ready");
 }
 
+TEST_CASE("a cut-off recording shows what was saved, and Start clears it") {
+    Setup s;
+    const auto cut = s.store.begin(0);
+    for (const Fix& fix : syntheticTrack(5, 1000)) s.store.append(cut, fix);
+    Recorder recorder(s.store, s.source);
+    CHECK(recorder.report().fixes == 5);
+    recorder.finish();
+    recorder.start();
+    CHECK(recorder.report().fixes == 0);
+}
+
+TEST_CASE("Finish is only offered when there is something to finish") {
+    Setup s;
+    s.source.refuseWith(LocationState::Denied);
+    RecordScreen screen(s.recorder);
+    s.recorder.start();
+    CHECK_FALSE(screen.offersFinish());
+    s.source.refuseWith(LocationState::Recording);
+    s.recorder.start();
+    CHECK(screen.offersFinish());
+}
+
 TEST_CASE("after a refusal the same recording can go on once location is allowed") {
     Setup s;
     s.store.begin(0);

@@ -31,10 +31,14 @@ void FrameMeter::start() {
     running_ = true;
 }
 
-FrameStats FrameMeter::stop() {
+std::vector<double> FrameMeter::take() {
+    const std::scoped_lock lock(mutex_);
+    return std::exchange(intervals_, {});
+}
+
+void FrameMeter::stop() {
     const std::scoped_lock lock(mutex_);
     running_ = false;
-    return statsOf(std::exchange(intervals_, {}));
 }
 
 void FrameMeter::swapped() {

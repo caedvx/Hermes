@@ -25,7 +25,9 @@ class FrameMeter : public QObject {
 public:
     explicit FrameMeter(QQuickWindow& window);
     void start();
-    FrameStats stop();
+    /// The frames since start() or the last take(); goes on timing.
+    std::vector<double> take();
+    void stop();
 
 private:
     void swapped();

@@ -118,6 +118,7 @@ MapScreen::MapScreen(QQuickItem* parent)
       sheet_(new Sheet(this)),
       title_(new Text({}, type::text(20, QFont::Bold), colors::Ink, sheet_)),
       result_(new Text(QStringLiteral("Drag the map, pinch it, drag this sheet"), type::text(15), colors::Ink2, sheet_)),
+      parts_(new Text(QString(), type::text(13), colors::Ink3, sheet_)),
       streets_(new Button(QStringLiteral("Copenhagen"), Button::Kind::Neutral, sheet_)),
       measure_(new Button(QStringLiteral("Measure"), Button::Kind::Primary, sheet_)) {
     setClip(true);
@@ -154,6 +155,9 @@ void MapScreen::measure() {
     if (!window() || run_.state() == QAbstractAnimation::Running) return;
     if (!meter_) meter_ = std::make_unique<FrameMeter>(*window());
     lastSeconds_ = 0;
+    frames_.clear();
+    partTexts_.clear();
+    parts_->setText({});
     result_->setText(QStringLiteral("Measuring for %1 seconds").arg(MEASURE_S));
     measure_->setEnabled(false);
     meter_->start();
@@ -161,6 +165,8 @@ void MapScreen::measure() {
 }
 
 void MapScreen::script(double seconds) {
+    if (lastSeconds_ < 8 && seconds >= 8) endPart("pan");
+    if (lastSeconds_ < 14 && seconds >= 14) endPart("zoom");
     const double step = seconds - lastSeconds_;
     lastSeconds_ = seconds;
     constexpr double TURN = 2 * std::numbers::pi;
@@ -175,12 +181,20 @@ void MapScreen::script(double seconds) {
     }
 }
 
+void MapScreen::endPart(const char* name) {
+    const std::vector<double> part = meter_->take();
+    partTexts_.append(QStringLiteral("%1 %2 ms").arg(QLatin1StringView(name)).arg(statsOf(part).p95Ms, 0, 'f', 1));
+    frames_.insert(frames_.end(), part.begin(), part.end());
+}
+
 void MapScreen::finishMeasuring() {
-    const FrameStats stats = meter_->stop();
+    endPart("sheet");
+    meter_->stop();
+    const FrameStats stats = statsOf(frames_);
     const auto ms = [](double value) { return QString::number(value, 'f', 1); };
-    result_->setText(QStringLiteral("%1 ms usual, %2 at 95%, %3 worst, %4 frames")
-                         .arg(ms(stats.medianMs), ms(stats.p95Ms), ms(stats.worstMs))
-                         .arg(stats.frames));
+    result_->setText(QStringLiteral("95% within %1 ms, usual %2, worst %3")
+                         .arg(ms(stats.p95Ms), ms(stats.medianMs), ms(stats.worstMs)));
+    parts_->setText(QStringLiteral("%1 frames; 95%: %2").arg(stats.frames).arg(partTexts_.join(QStringLiteral(", "))));
     measure_->setEnabled(true);
     emit measured(stats);
 }
@@ -201,6 +215,8 @@ void MapScreen::place() {
     title_->setPosition(QPointF(touch::GUTTER, 26));
     result_->setPosition(QPointF(touch::GUTTER, 56));
     result_->setWidth(wide);
+    parts_->setPosition(QPointF(touch::GUTTER, 77));
+    parts_->setWidth(wide);
     double x = touch::GUTTER;
     for (Button* button : {streets_, measure_}) {
         button->setPosition(QPointF(x, 100));
