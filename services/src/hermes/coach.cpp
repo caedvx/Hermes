@@ -64,7 +64,8 @@ QString Coach::context(const GymStore& store, const QString& day) {
         lines << QStringLiteral("%1, %2: %3").arg(workout.id).arg(workout.name, exercises.join(QStringLiteral(", ")));
     }
     lines << QStringLiteral("Latest sessions (kg x reps):");
-    for (const GymDay& session : store.history(DAYS)) {
+    const auto sessions = store.history(DAYS);
+    for (const GymDay& session : sessions) {
         QStringList entries;
         for (const GymDay::Entry& entry : session.entries) {
             QStringList sets;
@@ -77,7 +78,10 @@ QString Coach::context(const GymStore& store, const QString& day) {
     const QString weekStart = QDate::fromString(day, Qt::ISODate).addDays(-6).toString(Qt::ISODate);
     for (const auto& [muscle, sets] : store.muscleSets(weekStart))
         muscles << QStringLiteral("%1 %2").arg(text(nameOf(muscle))).arg(sets);
-    lines << QStringLiteral("Sets per muscle in the last 7 days: ") +
+    const QString known = sessions.empty() || sessions.back().day <= weekStart
+        ? QStringLiteral("the whole week is logged")
+        : QStringLiteral("logging began %1, the week is not whole yet").arg(sessions.back().day);
+    lines << QStringLiteral("Sets per muscle in the last 7 days (%1): ").arg(known) +
                  (muscles.empty() ? QStringLiteral("none") : muscles.join(QStringLiteral(", ")));
     QStringList library;
     for (const LibraryExercise& each : exerciseLibrary()) library << text(each.name);

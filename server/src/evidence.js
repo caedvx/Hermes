@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/** What the coach may cite. Each claim was checked against the abstract or guideline behind its link; do the same before adding one. */
+export const EVIDENCE = {
+  acsm2026: {
+    name: 'ACSM 2026',
+    topic: 'strength, growth and power',
+    link: 'https://doi.org/10.1249/MSS.0000000000003897',
+    says: 'position stand over 137 systematic reviews of healthy adults. Strength: loads of at least 80% of one-rep max, full range of motion, 2-3 sets, early in the session, at least 2 sessions a week. Growth: at least 10 sets per muscle a week, and eccentric overload. Power: 30-70% of one-rep max, lifted fast, low to moderate volume. No consistent effect: training to failure, type of equipment, exercise complexity, set structure, time under tension, blood flow restriction, periodization. Few details matter much; training at all matters most.',
+  },
+  pelland2025: {
+    name: 'Pelland 2025',
+    topic: 'weekly sets and how often',
+    link: 'https://doi.org/10.1007/s40279-025-02344-w',
+    says: 'meta-regression of 67 studies. More weekly sets give more growth and more strength, with diminishing returns that set in much earlier for strength. Counting an assisting muscle as half a set fits best, which is how the log counts. How often a muscle is trained makes little or no difference to growth at the same weekly sets, but training a lift more often helps strength.',
+  },
+  robinson2024: {
+    name: 'Robinson 2024',
+    topic: 'training to failure',
+    link: 'https://doi.org/10.1007/s40279-024-02069-2',
+    says: 'exploratory meta-regressions. Growth improves as sets end closer to failure; strength gains are similar over a wide range of reps in reserve. The reps in reserve were estimated, so the exact relationship is unclear.',
+  },
+  singer2024: {
+    name: 'Singer 2024',
+    topic: 'rest between sets for growth',
+    link: 'https://doi.org/10.3389/fspor.2024.1429789',
+    says: 'meta-analysis of rest between sets. A small, uncertain growth benefit from resting over 60 seconds, and no appreciable difference beyond 90 seconds. It did not look at strength.',
+  },
+  plotkin2022: {
+    name: 'Plotkin 2022',
+    topic: 'adding weight or reps',
+    link: 'https://doi.org/10.7717/peerj.14142',
+    says: 'one 8-week trial of 43 trained people. Adding reps at the same weight and adding weight at the same reps both worked, with little difference between them.',
+  },
+  coleman2024: {
+    name: 'Coleman 2024',
+    topic: 'weeks off, deload',
+    link: 'https://doi.org/10.7717/peerj.16777',
+    says: 'one 9-week trial of 39 people. A full week off in the middle did not change muscle growth but cost some leg strength. It did not test a lighter week.',
+  },
+  schumann2022: {
+    name: 'Schumann 2022',
+    topic: 'cardio together with lifting',
+    link: 'https://doi.org/10.1007/s40279-021-01587-7',
+    says: 'meta-analysis of 43 studies. Adding cardio to lifting does not harm muscle growth or maximal strength, whether running or cycling. Explosive strength suffers a little, mostly when both are done in the same session rather than at least 3 hours apart.',
+  },
+  frandsen2025: {
+    name: 'Frandsen 2025',
+    topic: 'running distance and injury',
+    link: 'https://doi.org/10.1136/bjsports-2024-109380',
+    says: 'cohort of 5205 runners, observational. Overuse injuries were more frequent when a single run was over 10% longer than the longest run of the past 30 days, and most frequent when it was more than double. The week-to-week change in distance showed no link.',
+  },
+  who2020: {
+    name: 'WHO 2020',
+    topic: 'health, how much exercise',
+    link: 'https://iris.who.int/handle/10665/336656',
+    says: 'guideline for adults. 150-300 minutes of moderate or 75-150 minutes of vigorous cardio a week, or a mix, plus strength work for all major muscle groups on at least 2 days.',
+  },
+  morton2018: {
+    name: 'Morton 2018',
+    topic: 'protein amount',
+    link: 'https://doi.org/10.1136/bjsports-2017-097608',
+    says: 'meta-analysis of 49 trials. Extra protein adds a little muscle and strength to training, with no further gain in lean mass above about 1.6 g per kg of body weight a day in total.',
+  },
+  kreider2017: {
+    name: 'ISSN 2017',
+    topic: 'creatine',
+    link: 'https://doi.org/10.1186/s12970-017-0173-z',
+    says: 'position stand on creatine monohydrate. It improves high-intensity performance and training gains, and is safe and well tolerated in healthy people in the studies so far. 3-5 g a day fills the muscles in 3-4 weeks; loading with about 0.3 g per kg a day for 5-7 days is only faster. Under 18 it accepts creatine only for athletes in serious supervised training who eat well, know how to use it and stay within the dose.',
+  },
+  craven2022: {
+    name: 'Craven 2022',
+    topic: 'sleep',
+    link: 'https://doi.org/10.1007/s40279-022-01706-y',
+    says: 'meta-analysis of 69 publications, 89% men. A night of short or no sleep lowers performance the next day, about 7.6% on average with wide variation, least in the morning. It did not measure long-term gains.',
+  },
+  grgic2018: {
+    name: 'Grgic 2018',
+    topic: 'rest between sets for strength',
+    link: 'https://doi.org/10.1007/s40279-017-0788-x',
+    says: 'systematic review of 23 studies on rest between sets and strength. Trained people seem to need more than 2 minutes to gain the most strength; 60-120 seconds seem enough for untrained people. Short rests still give solid gains.',
+  },
+  schoenfeld2017: {
+    name: 'Schoenfeld 2017',
+    topic: 'light or heavy weights',
+    link: 'https://doi.org/10.1519/JSC.0000000000002200',
+    says: 'meta-analysis of 21 studies with all sets taken to failure. Muscle growth is similar with light (60% of one-rep max or less) and heavier loads; one-rep max strength gains more from heavy loads.',
+  },
+  sodal2023: {
+    name: 'Sødal 2023',
+    topic: 'drop sets',
+    link: 'https://doi.org/10.1186/s40798-023-00620-5',
+    says: 'meta-analysis of 5 small studies. Drop sets and normal sets give similar growth, and some kinds of drop sets take half to a third of the time.',
+  },
+  morton2016: {
+    name: 'Morton 2016',
+    topic: 'testosterone and other hormones',
+    link: 'https://doi.org/10.1152/japplphysiol.00154.2016',
+    says: 'one 12-week trial of 49 trained young men. The short rise in testosterone and other hormones after training had no relation to gains in muscle or strength.',
+  },
+  schoenfeld2013: {
+    name: 'Schoenfeld 2013',
+    topic: 'protein timing',
+    link: 'https://doi.org/10.1186/1550-2783-10-53',
+    says: 'meta-analysis of protein timing. Protein right around training gave no extra growth or strength once other factors, above all total protein, were accounted for.',
+  },
+  murphy2022: {
+    name: 'Murphy 2022',
+    topic: 'losing weight, calorie deficit',
+    link: 'https://doi.org/10.1111/sms.14075',
+    says: 'meta-analysis of lifting while eating too little. Lean mass gains suffer but strength gains do not clearly. A deficit of about 500 kcal a day was enough to stop lean mass gains; to keep muscle while losing weight, stay below that.',
+  },
+  behm2016: {
+    name: 'Behm 2016',
+    topic: 'stretching and warm-up',
+    link: 'https://doi.org/10.1139/apnm-2015-0235',
+    says: 'systematic review of stretching before exercise. Static stretching of 60 seconds or more per muscle lowers performance right after by about 4.6%, under 60 seconds by about 1.1%; dynamic stretching helps slightly. In a warm-up followed by movement the effect is negligible. No clear effect on overuse injuries.',
+  },
+  guest2021: {
+    name: 'ISSN 2021',
+    topic: 'caffeine, pre-workout',
+    link: 'https://doi.org/10.1186/s12970-020-00383-4',
+    says: 'position stand on caffeine. 3-6 mg per kg of body weight, usually about 60 minutes before, improves performance for many people, most clearly in endurance; perhaps 2 mg per kg is enough. High doses such as 9 mg per kg often cause side effects. It can harm sleep and cause anxiety.',
+  },
+  refalo2025: {
+    name: 'Refalo 2025',
+    topic: 'women and men',
+    link: 'https://doi.org/10.7717/peerj.19042',
+    says: 'meta-analysis of 29 studies. Women and men gain similar muscle relative to where they start; men gain slightly more in absolute size.',
+  },
+  silva2024: {
+    name: 'Silva Oliveira 2024',
+    topic: 'easy and hard endurance training',
+    link: 'https://doi.org/10.1007/s40279-024-02034-z',
+    says: 'meta-analysis of athletes. Mostly easy endurance training with some very hard work raises maximal oxygen uptake slightly more than other mixes, mainly in blocks under 12 weeks and in highly trained athletes. Other measures, such as time trials, came out the same.',
+  },
+};

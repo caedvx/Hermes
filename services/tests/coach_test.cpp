@@ -193,3 +193,11 @@ TEST_CASE("a failed question says why and can be asked again") {
     setup.server.tcp.close();
     CHECK(fail("", "").contains("connection"));
 }
+
+TEST_CASE("the log says whether it holds a whole week") {
+    Setup setup;
+    setup.store.save("2026-12-23", 1, 1, {82'500, 8});
+    CHECK(Coach::context(setup.store, "2026-12-28").contains("last 7 days (logging began 2026-12-23, the week is not whole yet): "));
+    setup.store.save("2026-12-22", 1, 1, {82'500, 8});
+    CHECK(Coach::context(setup.store, "2026-12-28").contains("last 7 days (the whole week is logged): "));
+}

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { most, read } from '../src/coach.js';
+import { EVIDENCE } from '../src/evidence.js';
 import { handle, readEmail, tidy } from '../src/worker.js';
 
 /** The part of D1 the server uses, on a real SQLite. */
@@ -135,6 +137,29 @@ test('the central key goes to OpenAI and nowhere else', async () => {
   assert.deepEqual(answer, { status: 502, body: { error: 'coach' } });
 });
 
+test('the coach is given the checked evidence and can only cite from it', async () => {
+  const { call, signIn, premium } = setup();
+  const token = await signIn();
+  premium('a@example.com');
+  let sent;
+  const answer = { reply: 'Do 10 sets a week.', sources: ['acsm2026', 'pelland2025', 'acsm2026', 'broscience'], workouts: [] };
+  const got = await call('POST /v1/coach', { body: question, token, fetcher: (url, options) => {
+    sent = JSON.parse(options.body);
+    return reply(answer)(url, options);
+  } });
+  for (const [id, { topic, says }] of Object.entries(EVIDENCE)) assert.ok(sent.instructions.includes(`${id}, ${topic}: ${says}`), id);
+  assert.deepEqual(sent.text.format.schema.properties.sources.items.enum, Object.keys(EVIDENCE));
+  assert.deepEqual(got.body, { reply: 'Do 10 sets a week.\n\nSources: ACSM 2026, Pelland 2025', workouts: [] });
+});
+
+test('every piece of evidence can be looked up', () => {
+  for (const [id, { name, topic, link, says }] of Object.entries(EVIDENCE)) {
+    assert.match(name, /^[A-Z].* 20\d\d$/, id);
+    assert.match(link, /^https:\/\//, id);
+    assert.ok(topic && says.length > 40, id);
+  }
+});
+
 test('an answer costs what it used, a failed one nothing, an unknown one the most', async () => {
   const { call, signIn, premium, spent } = setup();
   const token = await signIn();
@@ -150,14 +175,15 @@ test('an answer costs what it used, a failed one nothing, an unknown one the mos
 });
 
 test('questions sent at once cannot pass the monthly limit', async () => {
-  const { call, signIn, premium, spent } = setup({ MICROS_EACH: '8000' });
+  const budget = Math.floor(most(read(question)) * 2.5);
+  const { call, signIn, premium, spent } = setup({ MICROS_EACH: String(budget) });
   const token = await signIn();
   premium('a@example.com');
   let asked = 0;
   const all = await Promise.all(Array.from({ length: 10 }, () => call('POST /v1/coach', { body: question, token, fetcher: async () => { asked++; throw new Error(); } })));
   assert.equal(asked, 2);
   assert.equal(all.filter(each => each.status === 429).length, 8);
-  assert.ok(spent(1) <= 8000);
+  assert.ok(spent(1) <= budget);
   assert.equal((await call('POST /v1/coach', { body: question, token, now: Date.UTC(2027, 0, 1), fetcher: reply({ reply: 'New month.', workouts: [] }) })).status, 200);
 });
 
