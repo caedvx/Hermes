@@ -12,7 +12,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,11 +20,11 @@ import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 
-/** Buzzes, rings and lights the screen up when the rest between two sets is over, also while the app sleeps. */
+/** Buzzes and lights the screen up when the rest between two sets is over, also while the app sleeps. */
 public class RestAlarm extends BroadcastReceiver {
-    private static final String CHANNEL = "rest_over";
-    /** A channel keeps its sound for good, so the silent one from before is replaced. */
-    private static final String OLD_CHANNEL = "rest";
+    private static final String CHANNEL = "rest_buzz";
+    /** A channel keeps its sound for good, so the ones from before are replaced. */
+    private static final String[] OLD_CHANNELS = {"rest", "rest_over"};
     private static final int NOTIFICATION = 2;
     private static final long[] BUZZ = {0, 700, 150, 700, 150, 1200};
     private static final int[] STRENGTH = {0, 255, 0, 255, 0, 255};
@@ -57,13 +56,10 @@ public class RestAlarm extends BroadcastReceiver {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         NotificationChannel channel =
             new NotificationChannel(CHANNEL, "Rest over", NotificationManager.IMPORTANCE_HIGH);
-        // An alarm by kind, so it follows the alarm volume and Do Not Disturb lets it through.
-        AudioAttributes alarm = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
-        channel.setSound(Uri.parse("android.resource://" + context.getPackageName() + "/raw/rest_over"), alarm);
+        channel.setSound(null, null);
         // The channel's own buzz has no strength to set, so the phone is buzzed below.
         channel.enableVibration(false);
-        manager.deleteNotificationChannel(OLD_CHANNEL);
+        for (String old : OLD_CHANNELS) manager.deleteNotificationChannel(old);
         manager.createNotificationChannel(channel);
         Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         manager.notify(NOTIFICATION, new Notification.Builder(context, CHANNEL)
@@ -77,10 +73,11 @@ public class RestAlarm extends BroadcastReceiver {
             .build());
         Vibrator vibrator = context.getSystemService(Vibrator.class);
         VibrationEffect buzz = VibrationEffect.createWaveform(BUZZ, STRENGTH, -1);
+        // An alarm by kind, so Do Not Disturb lets the buzz through.
         if (Build.VERSION.SDK_INT >= 33)
             vibrator.vibrate(buzz, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM));
         else
-            vibrator.vibrate(buzz, alarm);
+            vibrator.vibrate(buzz, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
         // The buzz ends with the process, which may go once this returns.
         new Handler(Looper.getMainLooper()).postDelayed(running::finish, BUZZ_MS);
     }
