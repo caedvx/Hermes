@@ -121,7 +121,7 @@ Sports: run, ride, walk, hike.
 - **Routines.** A named list of exercises, each with target sets, a rep range and a rest time. Routines sit in a repeating order or on weekdays. The gym screen opens on the next one, and any other is one tap away. An empty session is possible.
 - **Sets.** Each row shows last time's result and is pre-filled with it. Tap to finish; tap a number to change it. A set has a type: normal, warm-up or drop. Warm-ups do not count towards volume or records.
 - **Exercise kinds.** Weight and reps, bodyweight and reps with optional added weight, and time. That covers planks and pull-ups without a second system.
-- **Exercise list.** Ships with about 150 common exercises written for this project, with muscle group and equipment **(call)**, plus custom ones. No copied descriptions or images.
+- **Exercise list.** Ships with about 150 common exercises written for this project, with the muscles worked and equipment **(call)**, plus custom ones. No copied descriptions or images.
 - **Changes mid-session.** Add, remove, reorder or swap exercises. On finish, ask once whether to save the changes to the routine.
 - **Rest timer.** Starts when a set is finished. Stored as an end time, so it stays right if the app sleeps. It alerts through a system notification with the screen locked. If Android refuses exact alarms, use an inexact one and say it may be late.
 - **Units.** Kilograms by default, pounds as a setting. Store whole grams.
@@ -149,7 +149,8 @@ Every tap is saved at once, with the same Continue, Finish or Discard choice aft
 | `session` | id, kind (cardio or gym), sport, title, note, state, start, end, UTC offset, summary numbers, updated, deleted |
 | `track_point` | session, sequence, time, latitude, longitude, altitude, accuracy, speed, rejected reason |
 | `pause` | session, start, end, manual or automatic |
-| `exercise` | id, name, kind, muscle group, equipment, custom flag |
+| `exercise` | id, name, kind, equipment, custom flag |
+| `exercise_muscle` | exercise, muscle, main or assisting; several rows per exercise |
 | `routine`, `routine_exercise` | order or weekday, targets, rest |
 | `session_exercise`, `gym_set` | order, type, weight, reps, duration, finished time |
 
@@ -160,6 +161,13 @@ IDs are UUIDv7 made on the phone, so sessions can be uploaded later without renu
 - **Friends.** A new Supabase project of its own, with row rules so only you and accepted friends can read a session. Friends join by invite code. Sessions are private until shared, with a default you can set. Uploads go through a retrying queue, and tracks are stored as compressed files, not rows, to keep traffic low. Start and end of a route near home are cut on the phone before upload, so the server never sees them.
 - **Compete.** Challenges are scored against your own recent baseline so a runner and a lifter can share one. Separate boards cover distance and lifts. Imported and edited sessions are marked. The formula needs its own design.
 - **Plan.** Share a routine as a copy, schedule a session, answer yes or no, get a reminder.
+
+## Planned, not scheduled
+
+Asked for by the owner on 2026-12-28. Neither is part of stage 0 or allowed to delay stage 1. Each gets its own design first.
+
+- **Muscle tracking.** Every exercise is assigned the muscles it targets, and a custom exercise can be given its own. The home screen shows a body diagram of which muscles have been trained today and how much. Only the muscle assignments belong in stage 1, so sessions logged before the diagram exists count in it. To design: how sets turn into a degree of training, how much an assisting muscle counts, whether cardio counts, and front and back views.
+- **AI help.** An assistant for anything the app covers: advice, planning, and reordering or editing a day such as leg day or chest day, for gym and cardio. It works on the user's own routines, history and, once it exists, muscle tracking. Proposed rules **(call)**: it shows a change and the user accepts it before anything is saved; it is optional, and logging works fully without it and offline; the app says what data leaves the phone before any does. To design: which model, who pays, where the key is kept, and how it handles pain and injury questions.
 
 ## Look
 
