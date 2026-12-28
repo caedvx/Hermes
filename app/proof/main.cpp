@@ -5,6 +5,7 @@
 #include "sets_screen.hpp"
 
 #include "hermes/fix_store.hpp"
+#include "hermes/gym_store.hpp"
 #include "hermes/map/map_style.hpp"
 #include "hermes/recorder.hpp"
 #include "hermes/replay_source.hpp"
@@ -65,7 +66,11 @@ int main(int argc, char** argv) {
 #elif defined(Q_OS_IOS)
     QObject::connect(&window, &hermes::proof::ProofWindow::openSettings, [] { hermes::IosSource::openSettings(); });
 #endif
-    auto* sets = new hermes::proof::SetsScreen;
+    hermes::GymStore gym(folder + QStringLiteral("/gym.db"));
+    auto* sets = new hermes::proof::SetsScreen(gym, hermes::gymDay(QDateTime::currentDateTime()));
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, sets, [sets](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) sets->setDay(hermes::gymDay(QDateTime::currentDateTime()));
+    });
     window.addTab(QStringLiteral("Sets"), sets);
     QObject::connect(&window, &hermes::proof::ProofWindow::laidOut, sets, [sets](std::optional<double> top) {
         sets->setKeyboardTop(top ? std::optional(sets->mapFromScene(QPointF(0, *top)).y()) : std::nullopt);

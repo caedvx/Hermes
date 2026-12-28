@@ -11,8 +11,8 @@
 #include <QRegularExpression>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <map>
 
 namespace hermes::proof {
 
@@ -24,29 +24,23 @@ namespace {
 constexpr Qt::InputMethodHints PLAIN = Qt::ImhNoTextHandles | Qt::ImhNoEditMenu;
 constexpr double CLEAR = 12;
 constexpr double ROW = 56;
-constexpr double HEAD = 64;
+constexpr double HEAD = 72;
 constexpr double GAP = 20;
 constexpr double BAR = 60;
 constexpr double LAST_X = 32;
 constexpr double WEIGHT_X = 150;
 constexpr double FIELD_GAP = 12;
 
-struct Exercise {
-    const char* name;
-    std::array<std::int64_t, 4> grams;
-    std::array<int, 4> counts;
-};
-
-constexpr std::array<Exercise, 6> ROUTINE{{
-    {"Squat", {80'000, 90'000, 100'000, 100'000}, {8, 6, 5, 5}},
-    {"Bench press", {60'000, 70'000, 75'000, 75'000}, {8, 6, 5, 5}},
-    {"Barbell row", {60'000, 65'000, 65'000, 65'000}, {10, 8, 8, 8}},
-    {"Overhead press", {35'000, 40'000, 42'500, 42'500}, {8, 6, 5, 5}},
-    {"Romanian deadlift", {80'000, 90'000, 90'000, 90'000}, {10, 8, 8, 8}},
-    {"Pull-up", {0, 5'000, 5'000, 0}, {8, 6, 6, 8}},
-}};
+constexpr int SETS = 4;
 
 QString kilos(std::int64_t grams) { return QString::number(static_cast<double>(grams) / 1000, 'g', 7); }
+
+QString lastTime(const GymSet& set) {
+    if (set.grams && set.reps) return QStringLiteral("%1 \u00d7 %2").arg(kilos(*set.grams)).arg(*set.reps);
+    if (set.grams) return QStringLiteral("%1 kg").arg(kilos(*set.grams));
+    if (set.reps) return QStringLiteral("%1 reps").arg(*set.reps);
+    return QStringLiteral("\u2013");
+}
 
 }  // namespace
 
@@ -64,9 +58,12 @@ std::optional<std::int64_t> parseGrams(const QString& text) {
     return std::llround(trimmed.replace(QLatin1Char(','), QLatin1Char('.')).toDouble() * 1000);
 }
 
-SetsScreen::SetsScreen(QQuickItem* parent)
+SetsScreen::SetsScreen(GymStore& store, const QString& day, QQuickItem* parent)
     : QQuickItem(parent),
+      store_(store),
+      day_(day),
       view_(new ScrollView(this)),
+      add_(new Button(QStringLiteral("Add exercise"), Button::Kind::Neutral, view_->content())),
       bar_(new QQuickItem(this)),
       barGround_(new RoundedRect(bar_)),
       previous_(new Button(QStringLiteral("Previous"), Button::Kind::Neutral, bar_)),
@@ -76,22 +73,10 @@ SetsScreen::SetsScreen(QQuickItem* parent)
     barGround_->setColor(colors::Panel);
     bar_->setVisible(false);
 
-    double y = 0;
-    for (const Exercise& exercise : ROUTINE) {
-        auto* name = new Text(QLatin1StringView(exercise.name), type::text(20, QFont::Bold), colors::Ink, view_->content());
-        name->setPosition(QPointF(0, y + 12));
-        for (const auto& [label, x] : {std::pair{"Last", LAST_X}, std::pair{"kg", WEIGHT_X}, std::pair{"Reps", -1.0}}) {
-            auto* head = new Text(QLatin1StringView(label), type::text(14), colors::Ink3, view_->content());
-            head->setObjectName(QLatin1StringView(label));
-            head->setPosition(QPointF(x, y + 42));
-        }
-        y += HEAD;
-        for (std::size_t i = 0; i < 4; ++i, y += ROW)
-            addSet(y, static_cast<int>(i) + 1, exercise.grams[i], exercise.counts[i]);
-        y += GAP;
-    }
-    view_->setContentHeight(y);
+    for (const GymExercise& exercise : store_.exercises()) append(exercise);
+    load();
 
+    connect(add_, &Pressable::clicked, this, &SetsScreen::addExercise);
     connect(previous_, &Pressable::clicked, this, [this] { step(-1); });
     connect(next_, &Pressable::clicked, this, [this] { step(1); });
     connect(done_, &Pressable::clicked, this, [this] {
@@ -99,47 +84,126 @@ SetsScreen::SetsScreen(QQuickItem* parent)
     });
 }
 
-void SetsScreen::addSet(double y, int number, std::int64_t grams, int count) {
-    QQuickItem* content = view_->content();
-    const auto label = [&](const QString& text, double x) {
-        auto* item = new Text(text, type::text(16), colors::Ink3, content);
-        item->setPosition(QPointF(x, y + (ROW - item->implicitHeight()) / 2));
+void SetsScreen::append(const GymExercise& exercise) {
+    auto* name = new TextField(view_->content());
+    name->setHeading();
+    name->setInputHints(Qt::ImhNoPredictiveText | PLAIN);
+    name->setText(exercise.name);
+    name->setPosition(QPointF(0, end_));
+    names_.push_back(name);
+    const auto keep = [this, name, id = exercise.id] {
+        if (const QString typed = name->text().trimmed(); !typed.isEmpty()) store_.rename(id, typed);
     };
-    label(QString::number(number), 0);
-    label(QStringLiteral("%1 × %2").arg(kilos(grams)).arg(count), LAST_X);
+    connect(name, &TextField::edited, this, keep);
+    connect(name, &TextField::submitted, name, &TextField::leave);
+    connect(name, &TextField::focusChanged, this, [this, name, keep, id = exercise.id](bool focused) {
+        if (focused) return;
+        keep();
+        name->setText(store_.name(id));
+    });
+    track(name);
+
+    for (const auto& [label, x] : {std::pair{"Last", LAST_X}, std::pair{"kg", WEIGHT_X}, std::pair{"Reps", -1.0}}) {
+        auto* head = new Text(QLatin1StringView(label), type::text(14), colors::Ink3, view_->content());
+        head->setObjectName(QLatin1StringView(label));
+        head->setPosition(QPointF(x, end_ + 50));
+    }
+    end_ += HEAD;
+    for (int number = 1; number <= SETS; ++number) addSet(exercise.id, number);
+    end_ += GAP;
+    add_->setY(end_);
+    view_->setContentHeight(end_ + touch::TARGET + GAP);
+}
+
+void SetsScreen::addSet(std::int64_t exercise, int number) {
+    QQuickItem* content = view_->content();
+    auto* index = new Text(QString::number(number), type::text(16), colors::Ink3, content);
+    index->setPosition(QPointF(0, end_ + (ROW - index->height()) / 2));
+    auto* last = new Text(QStringLiteral("0"), type::text(16), colors::Ink2, content);
+    last->setPosition(QPointF(LAST_X, end_ + (ROW - last->height()) / 2));
 
     auto* weight = new TextField(content);
     auto* reps = new TextField(content);
     weight->setInputHints(Qt::ImhFormattedNumbersOnly | PLAIN);
     reps->setInputHints(Qt::ImhDigitsOnly | PLAIN);
-    weight->setText(kilos(grams));
-    reps->setText(QString::number(count));
-    weight->setPosition(QPointF(WEIGHT_X, y + (ROW - touch::TARGET) / 2));
-    reps->setY(y + (ROW - touch::TARGET) / 2);
+    weight->setPosition(QPointF(WEIGHT_X, end_ + (ROW - touch::TARGET) / 2));
+    reps->setY(weight->y());
+    end_ += ROW;
 
     const std::size_t at = sets_.size();
-    sets_.push_back({weight, reps, grams, count});
-    connect(weight, &TextField::edited, this, [this, at](const QString& text) {
-        if (const auto typed = parseGrams(text)) sets_[at].grams = *typed;
+    sets_.push_back({exercise, number, last, weight, reps, {}});
+    const auto keep = [this, at] {
+        const Set& set = sets_[at];
+        store_.save(day_, set.exercise, set.number, set.done);
+    };
+    connect(weight, &TextField::edited, this, [this, at, keep](const QString& text) {
+        const auto typed = parseGrams(text);
+        if (!typed && !text.trimmed().isEmpty()) return;
+        sets_[at].done.grams = typed;
+        keep();
     });
-    connect(reps, &TextField::edited, this, [this, at](const QString& text) {
+    connect(reps, &TextField::edited, this, [this, at, keep](const QString& text) {
         bool ok = false;
         const int typed = text.trimmed().toInt(&ok);
-        if (ok && typed >= 0 && typed <= 999) sets_[at].count = typed;
+        ok = ok && typed >= 0 && typed <= 999;
+        if (!ok && !text.trimmed().isEmpty()) return;
+        sets_[at].done.reps = ok ? std::optional(typed) : std::nullopt;
+        keep();
     });
-    connect(weight, &TextField::focusChanged, this, [this, at](bool focused) {
-        if (!focused) sets_[at].weight->setText(kilos(sets_[at].grams));
-    });
-    connect(reps, &TextField::focusChanged, this, [this, at](bool focused) {
-        if (!focused) sets_[at].reps->setText(QString::number(sets_[at].count));
-    });
-    wire(weight);
-    wire(reps);
+    for (TextField* field : {weight, reps}) {
+        connect(field, &TextField::focusChanged, this, [this, at](bool focused) {
+            if (!focused) show(sets_[at]);
+        });
+        wire(field);
+    }
+}
+
+void SetsScreen::show(const Set& set) {
+    set.weight->setText(set.done.grams ? kilos(*set.done.grams) : QString());
+    set.reps->setText(set.done.reps ? QString::number(*set.done.reps) : QString());
+}
+
+void SetsScreen::load() {
+    std::map<std::int64_t, std::pair<GymSets, GymSets>> stored;
+    for (Set& set : sets_) {
+        auto found = stored.find(set.exercise);
+        if (found == stored.end())
+            found = stored.emplace(set.exercise, std::pair{store_.sets(day_, set.exercise),
+                                                           store_.lastBefore(day_, set.exercise)}).first;
+        const auto& [now, before] = found->second;
+        const auto of = [&](const GymSets& sets) {
+            const auto it = sets.find(set.number);
+            return it == sets.end() ? GymSet{} : it->second;
+        };
+        set.done = of(now);
+        set.last->setText(lastTime(of(before)));
+        show(set);
+    }
+}
+
+void SetsScreen::setDay(const QString& day) {
+    if (day_ == day) return;
+    day_ = day;
+    load();
+}
+
+QString SetsScreen::lastText(int set) const { return sets_[static_cast<std::size_t>(set)].last->text(); }
+
+void SetsScreen::addExercise() {
+    const QString name = QStringLiteral("New exercise");
+    append({store_.addExercise(name), name});
+    load();
+    place();
+    names_.back()->focusField();
 }
 
 void SetsScreen::wire(TextField* field) {
     order_.push_back(field);
     connect(field, &TextField::submitted, this, [this] { step(1); });
+    track(field);
+}
+
+void SetsScreen::track(TextField* field) {
     connect(field, &TextField::focusChanged, this, [this, field](bool focused) {
         if (focused) {
             current_ = field;
@@ -151,8 +215,13 @@ void SetsScreen::wire(TextField* field) {
 }
 
 void SetsScreen::step(int by) {
-    const auto at = std::ranges::find(order_, current_);
-    if (at == order_.end()) return;
+    if (!current_) return;
+    auto at = std::ranges::find(order_, current_);
+    // From a name, on to the numbers under it or back to the ones above.
+    if (at == order_.end()) {
+        at = std::ranges::find_if(order_, [this](const TextField* field) { return field->y() > current_->y(); });
+        if (by > 0) --by;
+    }
     const auto next = at - order_.begin() + by;
     if (next < 0) return;
     if (next >= std::ssize(order_)) return current_->leave();
@@ -183,6 +252,8 @@ void SetsScreen::place() {
     view_->setPadding(0, keyboardTop_ ? std::max(0.0, height() - *keyboardTop_ + BAR + CLEAR) : CLEAR);
     const double wide = width() - 2 * touch::GUTTER;
     const double field = (wide - WEIGHT_X - FIELD_GAP) / 2;
+    add_->setSize(QSizeF(wide, touch::TARGET));
+    for (TextField* name : names_) name->setWidth(wide);
     for (const Set& set : sets_) {
         set.weight->setWidth(field);
         set.reps->setWidth(field);

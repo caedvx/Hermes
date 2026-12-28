@@ -1,27 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "hermes/fix_store.hpp"
 
-#include <QSqlDatabase>
-#include <QSqlError>
-#include <QSqlQuery>
-#include <QUuid>
-#include <QVariant>
+#include "hermes/sql.hpp"
 
-#include <stdexcept>
+#include <QUuid>
 
 namespace hermes {
 
+using sql::fail;
+using sql::run;
+
 namespace {
-
-[[noreturn]] void fail(const QSqlError& error) { throw std::runtime_error(error.text().toStdString()); }
-
-QSqlQuery run(const QString& connection, const char* sql, const QVariantList& values = {}) {
-    QSqlQuery query(QSqlDatabase::database(connection));
-    if (!query.prepare(QString::fromLatin1(sql))) fail(query.lastError());
-    for (const QVariant& value : values) query.addBindValue(value);
-    if (!query.exec()) fail(query.lastError());
-    return query;
-}
 
 QVariant orNull(const std::optional<double>& value) {
     return value ? QVariant(*value) : QVariant(QMetaType::fromType<double>());

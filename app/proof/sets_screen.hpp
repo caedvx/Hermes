@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "hermes/gym_store.hpp"
+
 #include <QQuickItem>
 
 #include <cstdint>
@@ -24,13 +26,18 @@ double offsetToClear(double offset, double fieldTop, double fieldBottom, std::op
 /// "82,5" and "82.5" alike; nothing for text that is no weight from 0 to 9999 kg.
 std::optional<std::int64_t> parseGrams(const QString& text);
 
-/// Six exercises with four sets each, typed in the way a gym session will be.
+/// The routine with four sets an exercise. Every number is stored as it is typed, beside what was done last time.
 class SetsScreen : public QQuickItem {
     Q_OBJECT
 public:
-    explicit SetsScreen(QQuickItem* parent = nullptr);
+    SetsScreen(GymStore& store, const QString& day, QQuickItem* parent = nullptr);
+    /// Shows that day's numbers. Nothing happens when it is the day already shown.
+    void setDay(const QString& day);
+    void addExercise();
+    ui::TextField* nameField(int exercise) const { return names_[static_cast<std::size_t>(exercise)]; }
     ui::TextField* weightField(int set) const { return sets_[static_cast<std::size_t>(set)].weight; }
-    std::int64_t grams(int set) const { return sets_[static_cast<std::size_t>(set)].grams; }
+    ui::TextField* repsField(int set) const { return sets_[static_cast<std::size_t>(set)].reps; }
+    QString lastText(int set) const;
     /// In this item's coordinates.
     void setKeyboardTop(std::optional<double> top);
 
@@ -39,23 +46,34 @@ protected:
 
 private:
     struct Set {
+        std::int64_t exercise;
+        int number;
+        ui::Text* last;
         ui::TextField* weight;
         ui::TextField* reps;
-        std::int64_t grams;
-        int count;
+        GymSet done;
     };
-    void addSet(double y, int number, std::int64_t grams, int count);
+    void append(const GymExercise& exercise);
+    void addSet(std::int64_t exercise, int number);
+    void load();
+    void show(const Set& set);
     void wire(ui::TextField* field);
+    void track(ui::TextField* field);
     void step(int by);
     void reveal(ui::TextField* field);
     void place();
 
+    GymStore& store_;
+    QString day_;
+    double end_ = 0;
     ui::ScrollView* view_;
+    ui::Button* add_;
     QQuickItem* bar_;
     ui::RoundedRect* barGround_;
     ui::Button* previous_;
     ui::Button* next_;
     ui::Button* done_;
+    std::vector<ui::TextField*> names_;
     std::vector<Set> sets_;
     std::vector<ui::TextField*> order_;
     ui::TextField* current_ = nullptr;

@@ -2,10 +2,12 @@
 #include "proof_window.hpp"
 #include "sets_screen.hpp"
 
+#include "hermes/gym_store.hpp"
 #include "hermes/ui/controls/text_field.hpp"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QTemporaryDir>
 #include <catch2/catch_test_macros.hpp>
 
 using namespace hermes::proof;
@@ -33,21 +35,89 @@ TEST_CASE("what is not a weight is refused") {
     for (const char* text : {"", "-5", "abc", "1.2.3", "nan", "inf", "100000"}) CHECK_FALSE(parseGrams(text).has_value());
 }
 
-TEST_CASE("a field left empty goes back to the number it had") {
-    SetsScreen screen;
-    hermes::ui::TextField* field = screen.weightField(0);
-    REQUIRE(screen.grams(0) != 82'500);
-    emit field->edited("82,5");
-    CHECK(screen.grams(0) == 82'500);
-    emit field->edited("");
-    CHECK(screen.grams(0) == 82'500);
-    field->setText("");
+namespace {
+
+struct Gym {
+    QTemporaryDir dir;
+    hermes::GymStore store{dir.filePath("gym.db")};
+};
+
+void type(hermes::ui::TextField* field, const QString& text) {
+    field->setText(text);
+    emit field->edited(text);
     emit field->focusChanged(false);
-    CHECK(field->text() == "82.5");
+}
+
+}  // namespace
+
+TEST_CASE("a new gym log shows no numbers nobody lifted") {
+    Gym gym;
+    SetsScreen screen(gym.store, "2026-12-28");
+    CHECK(screen.weightField(0)->text().isEmpty());
+    CHECK(screen.repsField(0)->text().isEmpty());
+    CHECK(screen.lastText(0) == "\u2013");
+}
+
+TEST_CASE("what is typed is kept, and cleared when emptied") {
+    Gym gym;
+    {
+        SetsScreen screen(gym.store, "2026-12-28");
+        type(screen.weightField(5), "82,5");
+        type(screen.repsField(5), "8");
+        type(screen.repsField(6), "12");
+        type(screen.weightField(7), "60");
+        type(screen.weightField(7), "");
+        CHECK(screen.weightField(5)->text() == "82.5");
+    }
+    SetsScreen again(gym.store, "2026-12-28");
+    CHECK(again.weightField(5)->text() == "82.5");
+    CHECK(again.repsField(5)->text() == "8");
+    CHECK(again.repsField(6)->text() == "12");
+    CHECK(again.weightField(6)->text().isEmpty());
+    CHECK(again.weightField(7)->text().isEmpty());
+}
+
+TEST_CASE("text that is no number goes back to the number it had") {
+    Gym gym;
+    SetsScreen screen(gym.store, "2026-12-28");
+    type(screen.weightField(0), "80");
+    type(screen.weightField(0), "8..");
+    CHECK(screen.weightField(0)->text() == "80");
+}
+
+TEST_CASE("the next session starts empty beside last time's numbers") {
+    Gym gym;
+    SetsScreen screen(gym.store, "2026-12-28");
+    type(screen.weightField(0), "80");
+    type(screen.repsField(0), "8");
+    type(screen.repsField(1), "12");
+    screen.setDay("2026-12-30");
+    CHECK(screen.weightField(0)->text().isEmpty());
+    CHECK(screen.lastText(0) == "80 \u00d7 8");
+    CHECK(screen.lastText(1) == "12 reps");
+    CHECK(screen.lastText(2) == "\u2013");
+}
+
+TEST_CASE("exercises can be named and added") {
+    Gym gym;
+    {
+        SetsScreen screen(gym.store, "2026-12-28");
+        type(screen.nameField(0), "Leg press");
+        type(screen.nameField(1), "  ");
+        CHECK(screen.nameField(1)->text() == "Bench press");
+        screen.addExercise();
+        type(screen.nameField(6), "Curl");
+        type(screen.weightField(27), "15");
+    }
+    SetsScreen again(gym.store, "2026-12-28");
+    CHECK(again.nameField(0)->text() == "Leg press");
+    CHECK(again.nameField(6)->text() == "Curl");
+    CHECK(again.weightField(27)->text() == "15");
 }
 
 TEST_CASE("the last row scrolls clear of the keyboard") {
-    SetsScreen screen;
+    Gym gym;
+    SetsScreen screen(gym.store, "2026-12-28");
     screen.setSize(QSizeF(390, 700));
     screen.setKeyboardTop(420);
     hermes::ui::TextField* last = screen.weightField(23);

@@ -8,6 +8,13 @@
 
 namespace hermes::ui {
 
+namespace {
+
+/// How far the ground reaches out past a heading, so the words stay in line with the rest of the page.
+constexpr double HEADING_INSET = 10;
+
+}  // namespace
+
 TextField::TextField(QQuickItem* parent)
     : QQuickItem(parent), ground_(new RoundedRect(this)), input_(new QQuickTextInput(this)) {
     ground_->setColor(colors::Raised);
@@ -25,6 +32,7 @@ TextField::TextField(QQuickItem* parent)
     connect(input_, &QQuickTextInput::accepted, this, &TextField::submitted);
     connect(input_, &QQuickItem::activeFocusChanged, this, [this](bool focused) {
         ground_->setBorder(focused ? colors::Ink : colors::Edge, focused ? 2 : 1);
+        ground_->setVisible(focused || !heading_);
         // After the tap that gave focus has placed the cursor.
         if (focused) QMetaObject::invokeMethod(input_, &QQuickTextInput::selectAll, Qt::QueuedConnection);
         emit focusChanged(focused);
@@ -37,11 +45,18 @@ void TextField::setText(const QString& text) { input_->setText(text); }
 void TextField::focusField() { input_->forceActiveFocus(Qt::TabFocusReason); }
 void TextField::leave() { input_->setFocus(false); }
 void TextField::setInputHints(Qt::InputMethodHints hints) { input_->setInputMethodHints(hints); }
+void TextField::setHeading() {
+    heading_ = true;
+    ground_->setX(-HEADING_INSET);
+    ground_->setVisible(focused());
+    input_->setFont(type::text(20, QFont::Bold));
+    input_->setHAlign(QQuickTextInput::AlignLeft);
+}
 bool TextField::focused() const { return input_->hasActiveFocus(); }
 
 void TextField::geometryChange(const QRectF& next, const QRectF& previous) {
     QQuickItem::geometryChange(next, previous);
-    ground_->setSize(next.size());
+    ground_->setSize(next.size() + QSizeF(heading_ ? 2 * HEADING_INSET : 0, 0));
     input_->setSize(next.size());
 }
 

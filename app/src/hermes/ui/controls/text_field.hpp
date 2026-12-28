@@ -21,6 +21,8 @@ public:
     /// Gives up focus, which also hides the phone keyboard.
     void leave();
     void setInputHints(Qt::InputMethodHints hints);
+    /// Reads as a heading, large and left, and shows it is a field only while it is typed in.
+    void setHeading();
     bool focused() const;
 
 signals:
@@ -34,6 +36,7 @@ protected:
 private:
     RoundedRect* ground_;
     QQuickTextInput* input_;
+    bool heading_ = false;
 };
 
 }  // namespace hermes::ui
