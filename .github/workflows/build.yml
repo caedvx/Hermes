@@ -16,6 +16,10 @@ jobs:
       - run: cmake --preset dev -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
       - run: cmake --build --preset dev -j4
       - run: ctest --preset dev
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm test
+        working-directory: server
   iphone:
     runs-on: macos-26
     steps:

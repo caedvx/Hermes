@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "hermes/account.hpp"
 #include "hermes/gym_store.hpp"
 
-#include <QNetworkAccessManager>
 #include <QObject>
-#include <QUrl>
-
-class QJsonObject;
 
 namespace hermes {
 
@@ -26,30 +23,14 @@ struct CoachTurn {
     std::vector<WorkoutPlan> plans;
 };
 
-/// The key the user pays with, in a file of its own that only this app reads. It is never in the gym log, whose
-/// backup leaves the app.
-class CoachKey {
-public:
-    explicit CoachKey(QString path) : path_(std::move(path)) {}
-    QString read() const;
-    /// An empty key removes the file. False when it cannot be stored.
-    bool write(const QString& key) const;
-
-private:
-    QString path_;
-};
-
-/// Questions about training, answered by OpenAI on the user's own key. It only ever suggests.
+/// Questions about training, answered through the Hermes server for premium accounts. It only ever suggests.
 class Coach : public QObject {
     Q_OBJECT
 public:
-    Coach(GymStore& store, CoachKey key, QUrl endpoint = openAi());
-    static QUrl openAi() { return QUrl(QStringLiteral("https://api.openai.com/v1/responses")); }
+    Coach(GymStore& store, Account& account);
 
-    bool hasKey() const { return !key_.read().isEmpty(); }
-    bool setKey(const QString& key);
     void ask(const QString& question, const QString& day);
-    bool waiting() const { return reply_ != nullptr; }
+    bool waiting() const { return waiting_; }
     const std::vector<CoachTurn>& turns() const { return turns_; }
     /// Why the last question got no answer; empty when it did.
     const QString& problem() const { return problem_; }
@@ -65,14 +46,13 @@ signals:
     void changed();
 
 private:
-    void finished();
     void read(const QJsonObject& body);
 
     GymStore& store_;
-    CoachKey key_;
-    QUrl endpoint_;
-    QNetworkAccessManager network_;
-    QNetworkReply* reply_ = nullptr;
+    Account& account_;
+    bool waiting_ = false;
+    /// Whose talk it is; another account never sees it.
+    QString whose_;
     std::vector<CoachTurn> turns_;
     QString problem_;
     QString unanswered_;

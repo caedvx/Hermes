@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { handle, readEmail, tidy } from '../src/worker.js';
+
+/** The part of D1 the server uses, on a real SQLite. */
+function database() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../migrations/0001_accounts.sql', import.meta.url), 'utf8'));
+  const prepare = (sql, values = []) => ({
+    bind: (...next) => prepare(sql, next),
+    first: async () => db.prepare(sql).get(...values) ?? null,
+    run: async () => void db.prepare(sql).run(...values),
+  });
+  return { prepare, batch: async all => { for (const each of all) await each.run(); }, raw: db };
+}
+
+const NOW = Date.UTC(2026, 11, 28, 18);
+const MINUTE = 60_000;
+
+function setup(extra = {}) {
+  const mails = [];
+  const env = {
+    DB: database(), CODE_SECRET: 'pepper', SENDER: 'code@example.com', OPENAI_KEY: 'sk-central',
+    MICROS_EACH: '500000', MICROS_ALL: '5000000',
+    LIMIT: { limit: async () => ({ success: true }) },
+    EMAIL: { send: async mail => void mails.push(mail) },
+    ...extra,
+  };
+  const call = async (route, { body, token, now = NOW, fetcher } = {}) => {
+    const [method, path] = route.split(' ');
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const response = await handle(new Request(`https://x${path}`, { method, headers, body: body && JSON.stringify(body) }), env, now, fetcher);
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  };
+  const code = () => mails.at(-1).subject.slice(0, 6);
+  const signIn = async (email = 'a@example.com', now = NOW) => {
+    assert.equal((await call('POST /v1/code', { body: { email }, now })).status, 204);
+    return (await call('POST /v1/session', { body: { email, code: code() }, now })).body.token;
+  };
+  const premium = email => env.DB.raw.prepare('UPDATE account SET premium_until = ? WHERE email = ?').run(NOW + 1e10, email);
+  const spent = account => env.DB.raw.prepare('SELECT micros FROM spending WHERE account = ?').get(account)?.micros ?? 0;
+  return { env, mails, call, code, signIn, premium, spent };
+}
+
+const question = { log: 'Today is 2026-12-28.', turns: [{ mine: true, text: 'What now?' }] };
+const reply = (answer, usage = { input_tokens: 2000, output_tokens: 100 }) => async () =>
+  Response.json({ output: [{ type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(answer) }] }], usage });
+
+test('a mailed code signs in once', async () => {
+  const { call, code, mails } = setup();
+  await call('POST /v1/code', { body: { email: ' A@Example.com ' } });
+  assert.equal(mails[0].to, 'a@example.com');
+  assert.match(code(), /^\d{6}$/);
+  const first = await call('POST /v1/session', { body: { email: 'a@example.com', code: code() } });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.premium, false);
+  assert.equal((await call('GET /v1/me', { token: first.body.token })).body.email, 'a@example.com');
+  assert.equal((await call('POST /v1/session', { body: { email: 'a@example.com', code: code() } })).status, 401);
+});
+
+test('neither codes nor tokens are stored as they are', async () => {
+  const { env, call, code, signIn } = setup();
+  const token = await signIn();
+  await call('POST /v1/code', { body: { email: 'b@example.com' } });
+  const rows = JSON.stringify(['code', 'session'].map(t => env.DB.raw.prepare(`SELECT * FROM ${t}`).all()));
+  assert.ok(!rows.includes(token) && !rows.includes(`"${code()}"`));
+});
+
+test('five wrong tries use a code up, also sent at once', async () => {
+  const { call, code } = setup();
+  await call('POST /v1/code', { body: { email: 'a@example.com' } });
+  const wrong = code() === '000000' ? '000001' : '000000';
+  await Promise.all(Array.from({ length: 5 }, () => call('POST /v1/session', { body: { email: 'a@example.com', code: wrong } })));
+  assert.equal((await call('POST /v1/session', { body: { email: 'a@example.com', code: code() } })).status, 401);
+});
+
+test('a code is old after ten minutes and good for its own address only', async () => {
+  const { call, code } = setup();
+  await call('POST /v1/code', { body: { email: 'a@example.com' } });
+  assert.equal((await call('POST /v1/session', { body: { email: 'b@example.com', code: code() } })).status, 401);
+  assert.equal((await call('POST /v1/session', { body: { email: 'a@example.com', code: code() }, now: NOW + 10 * MINUTE })).status, 401);
+});
+
+test('an address gets three codes an hour', async () => {
+  const { call, mails } = setup();
+  for (let i = 0; i < 3; i++) assert.equal((await call('POST /v1/code', { body: { email: 'a@example.com' } })).status, 204);
+  assert.equal((await call('POST /v1/code', { body: { email: 'a@example.com' } })).status, 429);
+  assert.equal((await call('POST /v1/code', { body: { email: 'b@example.com' } })).status, 204);
+  assert.equal((await call('POST /v1/code', { body: { email: 'a@example.com' }, now: NOW + 60 * MINUTE })).status, 204);
+  assert.equal(mails.length, 5);
+});
+
+test('what is no address is refused', () => {
+  for (const bad of ['', 'a', 'a@b', "a'@b.se", 'a b@c.se', 'a@b.se\nBcc: x@y.se', 'a@b.se,c@d.se', null, 5, `${'a'.repeat(250)}@b.se`])
+    assert.equal(readEmail(bad), null, String(bad));
+  assert.equal(readEmail('First.Last+gym@mail.example.se'), 'first.last+gym@mail.example.se');
+});
+
+test('an address mail cannot go to yet is told so', async () => {
+  const closed = Object.assign(new Error('no'), { code: 'E_RECIPIENT_PLAN_RESTRICTED' });
+  const { call } = setup({ EMAIL: { send: async () => { throw closed; } } });
+  assert.deepEqual(await call('POST /v1/code', { body: { email: 'a@example.com' } }), { status: 503, body: { error: 'closed' } });
+});
+
+test('the coach answers premium accounts only, and never without a session', async () => {
+  const { call, signIn, premium } = setup();
+  const never = () => assert.fail('asked OpenAI');
+  assert.equal((await call('POST /v1/coach', { body: question, fetcher: never })).status, 401);
+  assert.equal((await call('POST /v1/coach', { body: question, token: 'x'.repeat(43), fetcher: never })).status, 401);
+  const token = await signIn();
+  assert.deepEqual(await call('POST /v1/coach', { body: question, token, fetcher: never }), { status: 403, body: { error: 'premium' } });
+  premium('a@example.com');
+  const answer = { reply: 'Rest.', workouts: [] };
+  assert.deepEqual(await call('POST /v1/coach', { body: question, token, fetcher: reply(answer) }), { status: 200, body: answer });
+  assert.equal((await call('POST /v1/coach', { body: question, token, now: NOW + 2e10, fetcher: never })).status, 403);
+});
+
+test('the central key goes to OpenAI and nowhere else', async () => {
+  const { call, signIn, premium } = setup();
+  const token = await signIn();
+  premium('a@example.com');
+  let sent;
+  const answer = await call('POST /v1/coach', { body: question, token, fetcher: async (url, options) => {
+    sent = { url, options, body: JSON.parse(options.body) };
+    return new Response('{"error":{"message":"sk-central is wrong","code":"invalid_api_key"}}', { status: 401 });
+  } });
+  assert.equal(sent.url, 'https://api.openai.com/v1/responses');
+  assert.equal(sent.options.headers.Authorization, 'Bearer sk-central');
+  assert.equal(sent.body.store, false);
+  assert.ok(!JSON.stringify(sent.body).includes('a@example.com'));
+  assert.deepEqual(answer, { status: 502, body: { error: 'coach' } });
+});
+
+test('an answer costs what it used, a failed one nothing, an unknown one the most', async () => {
+  const { call, signIn, premium, spent } = setup();
+  const token = await signIn();
+  premium('a@example.com');
+  const ask = fetcher => call('POST /v1/coach', { body: question, token, fetcher });
+  await ask(reply({ reply: 'Yes.', workouts: [] }, { input_tokens: 2000, input_tokens_details: { cached_tokens: 1000 }, output_tokens: 100 }));
+  assert.equal(spent(1), 160);
+  assert.equal(spent(0), 160);
+  await ask(async () => new Response('{}', { status: 500 }));
+  assert.equal(spent(1), 160);
+  await ask(async () => { throw new Error('timeout'); });
+  assert.ok(spent(1) > 3000);
+});
+
+test('questions sent at once cannot pass the monthly limit', async () => {
+  const { call, signIn, premium, spent } = setup({ MICROS_EACH: '8000' });
+  const token = await signIn();
+  premium('a@example.com');
+  let asked = 0;
+  const all = await Promise.all(Array.from({ length: 10 }, () => call('POST /v1/coach', { body: question, token, fetcher: async () => { asked++; throw new Error(); } })));
+  assert.equal(asked, 2);
+  assert.equal(all.filter(each => each.status === 429).length, 8);
+  assert.ok(spent(1) <= 8000);
+  assert.equal((await call('POST /v1/coach', { body: question, token, now: Date.UTC(2027, 0, 1), fetcher: reply({ reply: 'New month.', workouts: [] }) })).status, 200);
+});
+
+test('the limit for everyone holds and leaves the own one alone', async () => {
+  const { call, signIn, premium, spent } = setup({ MICROS_ALL: '100' });
+  const token = await signIn();
+  premium('a@example.com');
+  assert.deepEqual(await call('POST /v1/coach', { body: question, token, fetcher: () => assert.fail() }), { status: 503, body: { error: 'full' } });
+  assert.equal(spent(1), 0);
+});
+
+test('a question of another shape or size is refused before it costs anything', async () => {
+  const { call, signIn, premium, spent } = setup();
+  const token = await signIn();
+  premium('a@example.com');
+  for (const body of [{}, { log: 'x' }, { log: 'x'.repeat(40_001), turns: question.turns }, { log: '', turns: [] },
+    { log: '', turns: [{ mine: false, text: 'x' }] }, { log: '', turns: [{ role: 'system', text: 'x' }] },
+    { log: '', turns: Array(13).fill({ mine: true, text: 'x' }) }])
+    assert.equal((await call('POST /v1/coach', { body, token, fetcher: () => assert.fail() })).status, 400);
+  assert.equal(spent(1), 0);
+});
+
+test('signing out ends one session, deleting the account removes all of it', async () => {
+  const { env, call, signIn, premium } = setup();
+  const one = await signIn(), two = await signIn();
+  await call('DELETE /v1/session', { token: one });
+  assert.equal((await call('GET /v1/me', { token: one })).status, 401);
+  premium('a@example.com');
+  await call('POST /v1/coach', { body: question, token: two, fetcher: reply({ reply: 'x', workouts: [] }) });
+  assert.equal((await call('DELETE /v1/account', { token: two })).status, 204);
+  assert.equal((await call('GET /v1/me', { token: two })).status, 401);
+  for (const table of ['account', 'session', 'code']) assert.equal(env.DB.raw.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, 0, table);
+  const again = await signIn();
+  assert.equal((await call('GET /v1/me', { token: again })).body.premium, false);
+});
+
+test('tidying drops only what is over', async () => {
+  const { env, call, signIn } = setup();
+  const token = await signIn();
+  await call('POST /v1/code', { body: { email: 'b@example.com' } });
+  await tidy(env, NOW + 2 * 24 * 60 * MINUTE);
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) n FROM code').get().n, 0);
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) n FROM tally').get().n, 0);
+  assert.equal((await call('GET /v1/me', { token })).status, 200);
+});

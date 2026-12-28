@@ -61,14 +61,14 @@ int main(int argc, char** argv) {
     const QCommandLineOption replay(QStringLiteral("replay"), QStringLiteral("Start a made-up run at once."));
     const QCommandLineOption tab(QStringLiteral("tab"), QStringLiteral("Open this tab first."), QStringLiteral("number"));
     const QCommandLineOption open(QStringLiteral("open"), QStringLiteral("Open this part of a workout already used: workout, "
-                                                                         "exercise, edit, library, key or help."), QStringLiteral("part"));
-    const QCommandLineOption ask(QStringLiteral("ask"), QStringLiteral("Ask for a leg day at this address, not at OpenAI."),
-                                 QStringLiteral("url"));
+                                                                         "exercise, edit, library, account or help."), QStringLiteral("part"));
+    const QCommandLineOption server(QStringLiteral("server"), QStringLiteral("Use this Hermes server."), QStringLiteral("url"));
+    const QCommandLineOption ask(QStringLiteral("ask"), QStringLiteral("Ask for a shorter leg day at once."));
     const QCommandLineOption streets(QStringLiteral("streets"), QStringLiteral("Show the map of Copenhagen."));
     const QCommandLineOption measure(QStringLiteral("measure"), QStringLiteral("Time the map's frames, print them, quit."));
     const QCommandLineOption scheme(QStringLiteral("scheme"), QStringLiteral("Dark or light map, not the system's choice."),
                                     QStringLiteral("name"));
-    arguments.addOptions({replay, tab, open, ask, streets, measure, scheme});
+    arguments.addOptions({replay, tab, open, server, ask, streets, measure, scheme});
     arguments.process(app);
 
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -96,10 +96,11 @@ int main(int argc, char** argv) {
 #endif
     hermes::GymStore gym(folder + QStringLiteral("/gym.db"));
     hermes::RestTimer rest(gym);
-    const hermes::CoachKey key(folder + QStringLiteral("/openai-key"));
-    const auto address = arguments.isSet(ask) ? QUrl(arguments.value(ask)) : hermes::Coach::openAi();
-    hermes::Coach coach(gym, key, address);
-    auto* training = new hermes::gym::GymScreen(gym, rest, coach, hermes::gymDay(QDateTime::currentDateTime()));
+    hermes::Account account(folder + QStringLiteral("/account.json"),
+                            arguments.isSet(server) ? QUrl(arguments.value(server)) : hermes::Account::home());
+    account.refresh();
+    hermes::Coach coach(gym, account);
+    auto* training = new hermes::gym::GymScreen(gym, rest, account, coach, hermes::gymDay(QDateTime::currentDateTime()));
     auto* history = new hermes::gym::HistoryPage(gym);
     const auto backUp = [&gym, folder, history] {
         const QString copy = folder + QStringLiteral("/gym-backup.db");
@@ -162,7 +163,7 @@ int main(int argc, char** argv) {
         const QString part = arguments.value(open);
         const auto exercises = gym.exercises(first);
         if (part == QLatin1StringView("workout")) training->showWorkout(first);
-        if (part == QLatin1StringView("key")) training->showKey();
+        if (part == QLatin1StringView("account")) training->showAccount();
         if (part == QLatin1StringView("help")) training->showCoach();
         if (part == QLatin1StringView("edit")) training->showEdit(first);
         if (part == QLatin1StringView("library")) training->showLibrary(first, false);

@@ -1,15 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "hermes/coach.hpp"
 
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
-#include <QNetworkReply>
-#include <QNetworkRequest>
-#include <QSaveFile>
 
 #include <algorithm>
 #include <set>
@@ -19,42 +12,11 @@ namespace hermes {
 namespace {
 
 constexpr int DAYS = 21;
-constexpr std::size_t TURNS = 12;
-constexpr int TIMEOUT_MS = 90'000;
-constexpr int MOST_TOKENS = 6000;
+constexpr std::size_t TURNS = 11;
+constexpr int MOST_TEXT = 4000;
+constexpr int MOST_LOG = 39'000;
 constexpr std::size_t MOST_EXERCISES = 30;
 constexpr int MOST_SETS = 20;
-
-constexpr char RULES[] =
-    "You are the training help inside Hermes, a phone app for gym and cardio. Answer in the language of the question, "
-    "in plain sentences without markdown, headings or emoji, and keep it under 120 words. Weights are in kg. Use the "
-    "log below; say so when it does not hold enough to judge from.\n"
-    "When asked to plan, change or reorder a workout, put the whole resulting workout in \"workouts\": id is the number "
-    "of the workout it changes, or null for a new one, and exercises are all of its exercises in order, also those that "
-    "stay the same. Take exercise names letter for letter from the library or from the user's own workouts. The user "
-    "sees each suggestion with a button to accept it, so never say that something is changed already. Leave "
-    "\"workouts\" empty when nothing should change. You cannot delete workouts or change logged sets.\n"
-    "The app can: log sets with last time's numbers filled in, time the rest between sets, show trained muscles, build "
-    "workouts from a library under Edit, show history, back up and restore under History, and record runs with GPS "
-    "under Record. Do not invent other features.\n"
-    "For pain, injury or illness: do not diagnose, advise to stop what hurts, and point to a doctor or "
-    "physiotherapist.";
-
-QJsonObject object(QJsonObject properties) {
-    QJsonArray names;
-    for (const QString& name : properties.keys()) names.append(name);
-    return {{"type", "object"}, {"properties", properties}, {"required", names}, {"additionalProperties", false}};
-}
-
-QJsonObject list(const QJsonObject& items) { return {{"type", "array"}, {"items", items}}; }
-
-QJsonObject schema() {
-    const QJsonObject text{{"type", "string"}};
-    const QJsonObject exercise = object({{"name", text}, {"sets", QJsonObject{{"type", "integer"}}}});
-    const QJsonObject workout = object({{"id", QJsonObject{{"type", QJsonArray{"integer", "null"}}}},
-                                        {"name", text}, {"exercises", list(exercise)}});
-    return object({{"reply", text}, {"workouts", list(workout)}});
-}
 
 QString text(std::string_view view) { return QString::fromUtf8(view.data(), static_cast<qsizetype>(view.size())); }
 
@@ -63,49 +25,34 @@ QString setLine(const GymSet& set) {
     return set.grams ? QStringLiteral("%1x%2").arg(static_cast<double>(*set.grams) / 1000).arg(reps) : reps + QStringLiteral(" reps");
 }
 
-QJsonObject message(const char* role, const QString& content) { return {{"role", role}, {"content", content}}; }
-
 QString planned(const WorkoutPlan& plan) {
     QStringList all;
     for (const PlannedExercise& each : plan.exercises) all << QStringLiteral("%1 x%2").arg(each.name).arg(each.sets);
     return QStringLiteral("\n[Suggested %1: %2]").arg(plan.name, all.join(QStringLiteral(", ")));
 }
 
-QString problemFor(int status, const QByteArray& body) {
-    const QString code = QJsonDocument::fromJson(body)["error"]["code"].toString();
-    if (status == 0) return QStringLiteral("No answer. Check the connection.");
-    if (status == 401 || status == 403) return QStringLiteral("OpenAI refused the key.");
-    if (code == QLatin1StringView("insufficient_quota")) return QStringLiteral("There is no credit left on the OpenAI account.");
-    if (status == 429) return QStringLiteral("Too many questions at once. Try again in a minute.");
-    if (status == 404) return QStringLiteral("This key has no access to the model.");
-    return QStringLiteral("OpenAI has a problem right now (%1).").arg(status);
+QString problemFor(const Account::Answer& answer) {
+    const QString error = answer.error();
+    if (answer.status == 0) return QStringLiteral("No answer. Check the connection.");
+    if (answer.status == 401) return QStringLiteral("You are signed out. Sign in again.");
+    if (error == QLatin1StringView("premium")) return QStringLiteral("This account has no premium.");
+    if (error == QLatin1StringView("month")) return QStringLiteral("You used up this month's questions. New ones come on the 1st.");
+    if (error == QLatin1StringView("full")) return QStringLiteral("Help is used up for everyone this month.");
+    if (error == QLatin1StringView("wait")) return QStringLiteral("Too many questions at once. Try again in a minute.");
+    return QStringLiteral("Help is not working right now. Try again later.");
 }
 
 }  // namespace
 
-QString CoachKey::read() const {
-    QFile file(path_);
-    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
-}
-
-bool CoachKey::write(const QString& key) const {
-    if (key.trimmed().isEmpty()) return !QFile::exists(path_) || QFile::remove(path_);
-    QDir().mkpath(QFileInfo(path_).path());
-    QSaveFile file(path_);
-    if (!file.open(QIODevice::WriteOnly)) return false;
-    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-    file.write(key.trimmed().toUtf8());
-    return file.commit();
-}
-
-Coach::Coach(GymStore& store, CoachKey key, QUrl endpoint)
-    : store_(store), key_(std::move(key)), endpoint_(std::move(endpoint)) {}
-
-bool Coach::setKey(const QString& key) {
-    const bool stored = key_.write(key);
-    problem_.clear();
-    emit changed();
-    return stored;
+Coach::Coach(GymStore& store, Account& account) : store_(store), account_(account), whose_(account.email()) {
+    connect(&account_, &Account::changed, this, [this] {
+        if (whose_ == account_.email()) return;
+        whose_ = account_.email();
+        turns_.clear();
+        problem_.clear();
+        unanswered_.clear();
+        emit changed();
+    });
 }
 
 QString Coach::context(const GymStore& store, const QString& day) {
@@ -135,7 +82,7 @@ QString Coach::context(const GymStore& store, const QString& day) {
     QStringList library;
     for (const LibraryExercise& each : exerciseLibrary()) library << text(each.name);
     lines << QStringLiteral("Library: ") + library.join(QStringLiteral(", "));
-    return lines.join(QLatin1Char('\n'));
+    return lines.join(QLatin1Char('\n')).left(MOST_LOG);
 }
 
 void Coach::ask(const QString& question, const QString& day) {
@@ -145,60 +92,36 @@ void Coach::ask(const QString& question, const QString& day) {
     unanswered_.clear();
     turns_.push_back({true, asked, {}});
 
-    QJsonArray input;
+    QJsonArray turns;
     for (std::size_t i = turns_.size() > TURNS ? turns_.size() - TURNS : 0; i < turns_.size(); ++i) {
         const CoachTurn& turn = turns_[i];
-        QString content = turn.text;
-        for (const WorkoutPlan& plan : turn.plans) content += planned(plan);
-        input.append(message(turn.mine ? "user" : "assistant", content));
+        QString said = turn.text;
+        for (const WorkoutPlan& plan : turn.plans) said += planned(plan);
+        turns.append(QJsonObject{{"mine", turn.mine}, {"text", said.left(MOST_TEXT)}});
     }
-    const QJsonObject format{{"type", "json_schema"}, {"name", "answer"}, {"strict", true}, {"schema", schema()}};
-    const QJsonObject body{{"model", "gpt-6-luna"},
-                           {"store", false},
-                           {"reasoning", QJsonObject{{"effort", "low"}}},
-                           {"max_output_tokens", MOST_TOKENS},
-                           {"instructions", QString::fromUtf8(RULES) + QStringLiteral("\n\n") + context(store_, day)},
-                           {"input", input},
-                           {"text", QJsonObject{{"format", format}}}};
-    QNetworkRequest request(endpoint_);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setRawHeader("Authorization", "Bearer " + key_.read().toUtf8());
-    // The key goes to this address and no other.
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setTransferTimeout(TIMEOUT_MS);
-    reply_ = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
-    connect(reply_, &QNetworkReply::finished, this, &Coach::finished);
-    emit changed();
-}
-
-void Coach::finished() {
-    QNetworkReply* reply = std::exchange(reply_, nullptr);
-    reply->deleteLater();
-    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QByteArray body = reply->readAll();
-    if (status == 200 && reply->error() == QNetworkReply::NoError) {
-        read(QJsonDocument::fromJson(body).object());
-    } else {
-        problem_ = problemFor(status == 200 ? 0 : status, body);
-    }
-    if (!problem_.isEmpty()) {
-        unanswered_ = turns_.back().text;
-        turns_.pop_back();
-    }
-    emit changed();
-}
-
-void Coach::read(const QJsonObject& body) {
-    QString answer;
-    for (const QJsonValue& item : body["output"].toArray())
-        for (const QJsonValue& part : item["content"].toArray()) {
-            if (part["type"] == QLatin1StringView("refusal")) {
-                turns_.push_back({false, part["refusal"].toString(), {}});
-                return;
+    waiting_ = true;
+    account_.request("POST", QStringLiteral("/v1/coach"), {{"log", context(store_, day)}, {"turns", turns}}, this,
+                     [this, asked, whose = whose_](const Account::Answer& answer) {
+        waiting_ = false;
+        // The account changed meanwhile, which emptied the talk.
+        if (whose == whose_) {
+            if (answer.status == 200) {
+                read(answer.body);
+            } else {
+                problem_ = problemFor(answer);
+                if (answer.status == 403) account_.refresh();
             }
-            if (part["type"] == QLatin1StringView("output_text")) answer += part["text"].toString();
+            if (!problem_.isEmpty()) {
+                unanswered_ = asked;
+                turns_.pop_back();
+            }
         }
-    const QJsonObject parsed = QJsonDocument::fromJson(answer.toUtf8()).object();
+        emit changed();
+    });
+    emit changed();
+}
+
+void Coach::read(const QJsonObject& parsed) {
     CoachTurn turn{false, parsed["reply"].toString().trimmed(), {}};
     const auto known = store_.workouts();
     for (const QJsonValue& each : parsed["workouts"].toArray()) {

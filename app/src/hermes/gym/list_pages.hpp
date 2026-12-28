@@ -21,7 +21,7 @@ class Row;
 class HomePage : public Page {
     Q_OBJECT
 public:
-    HomePage(GymStore& store, const QString& day, QQuickItem* parent);
+    HomePage(GymStore& store, const QString& day, bool premium, QQuickItem* parent);
     /// Today's muscles, or those of the last seven days.
     void setWeek(bool week);
 

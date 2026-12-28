@@ -9,6 +9,7 @@
 #include <QFontMetricsF>
 
 #include <algorithm>
+#include <utility>
 
 namespace hermes::gym {
 
@@ -97,53 +98,104 @@ public:
 
 }  // namespace
 
-KeyPage::KeyPage(Coach& coach, QQuickItem* parent) : Page(parent) {
-    setBack(coach.hasKey() ? QStringLiteral("Help") : QStringLiteral("Gym"));
-    QQuickItem* in = column();
-    title_ = new Text(QStringLiteral("Help with training"), type::text(27, QFont::Bold), colors::Ink, in);
-    for (const char* text :
-         {"Ask about training, or have a workout planned, changed or reordered. Nothing changes until you accept it.",
-          "It runs on OpenAI with your own key, from platform.openai.com. A question costs around a tenth of a cent.",
-          "Each question sends your workouts and your latest gym sessions to OpenAI. Your runs and location are never "
-          "sent. The key stays in this app and is not in the backup."})
-        says_.push_back(new Paragraph(QString::fromUtf8(text), type::text(16), colors::Ink2, in));
-    field_ = new TextField(in);
-    field_->setSearch(coach.hasKey() ? QStringLiteral("Paste a new key") : QStringLiteral("Paste your key"));
-    field_->setInputHints(Qt::ImhSensitiveData | Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
-    save_ = new Button(QStringLiteral("Save key"), Button::Kind::Primary, in);
-    const auto save = [this, &coach] {
-        if (field_->text().trimmed().isEmpty()) return;
-        field_->leave();
-        if (coach.setKey(field_->text())) emit done();
-    };
-    connect(save_, &Pressable::clicked, this, save);
-    connect(field_, &TextField::submitted, this, save);
-    if (coach.hasKey()) {
-        remove_ = new Button(QStringLiteral("Remove key"), Button::Kind::Plain, in);
-        connect(remove_, &Pressable::clicked, this, [this, &coach] {
-            coach.setKey(QString());
-            emit done();
-        });
-    }
+AccountPage::AccountPage(Account& account, QQuickItem* parent) : Page(parent), account_(account) {
+    setBack(QStringLiteral("Gym"));
+    connect(&account_, &Account::changed, this, [this] {
+        rebuild();
+        scrollToTop();
+    });
+    rebuild();
 }
 
-double KeyPage::lay(double width) {
-    double y = title_->implicitHeight() + 12;
-    for (Paragraph* each : says_) {
-        each->setPosition(QPointF(0, y));
-        y += each->wrap(width) + 12;
+AccountPage::State AccountPage::state() const {
+    if (account_.signedIn()) return account_.premium() ? State::Premium : State::Free;
+    return account_.codeSentTo().isEmpty() ? State::Address : State::Code;
+}
+
+void AccountPage::rebuild() {
+    const State now = state();
+    const QString typed = field_ && now == shown_ ? field_->text() : QString();
+    if (field_ && field_->focused()) field_->leave();
+    shown_ = now;
+    field_ = nullptr;
+    clear();
+    items_.clear();
+    QQuickItem* in = column();
+    const auto title = [&](const QString& text) { items_.push_back({new Text(text, type::text(27, QFont::Bold), colors::Ink, in), 0}); };
+    const auto say = [&](const QString& text, const QColor& color = colors::Ink2) {
+        items_.push_back({new Paragraph(text, type::text(16), color, in), 12});
+    };
+    const auto button = [&](const QString& label, Button::Kind kind, double before, auto act) {
+        auto* made = new Button(label, kind, in);
+        connect(made, &Pressable::clicked, this, act);
+        made->setEnabled(!account_.busy());
+        made->setOpacity(account_.busy() ? 0.5 : 1);
+        items_.push_back({made, before});
+    };
+    const auto entry = [&](const QString& hint, Qt::InputMethodHints hints) {
+        field_ = new TextField(in);
+        field_->setSearch(hint);
+        field_->setInputHints(hints | PLAIN);
+        field_->setText(typed);
+        connect(field_, &TextField::submitted, this, &AccountPage::send);
+        items_.push_back({field_, 20});
+    };
+    if (now == State::Address) {
+        title(QStringLiteral("Help with training"));
+        say(QStringLiteral("Ask about training, or have a workout planned, changed or reordered. Nothing changes until you "
+                           "accept it."));
+        say(QStringLiteral("Help is part of premium and needs an account. Everything else works without one."));
+        entry(QStringLiteral("Mail address"), Qt::ImhEmailCharactersOnly | Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
+        button(account_.busy() ? QStringLiteral("Sending") : QStringLiteral("Mail me a code"), Button::Kind::Primary, 12,
+               [this] { send(); });
+    } else if (now == State::Code) {
+        title(QStringLiteral("Check your mail"));
+        say(QStringLiteral("A code is on its way to %1. It works for 10 minutes.").arg(account_.codeSentTo()));
+        entry(QStringLiteral("Six digits"), Qt::ImhDigitsOnly);
+        button(account_.busy() ? QStringLiteral("Signing in") : QStringLiteral("Sign in"), Button::Kind::Primary, 12,
+               [this] { send(); });
+        button(QStringLiteral("Use another address"), Button::Kind::Plain, 6, [this] { account_.startOver(); });
+    } else {
+        title(now == State::Premium ? QStringLiteral("Premium") : QStringLiteral("Free account"));
+        say(QStringLiteral("Signed in as %1.").arg(account_.email()));
+        if (now == State::Free) say(QStringLiteral("Help with training is part of premium, which is not on sale yet."));
+        say(QStringLiteral("A question sends your workouts and latest gym sessions through the Hermes server to OpenAI. The "
+                           "server does not keep them; OpenAI may for up to 30 days, to look for abuse. Your runs and location are never sent."));
+        if (sure_) say(QStringLiteral("This removes the account from the server and ends premium. Your training stays on this phone."), colors::Ink);
+        button(QStringLiteral("Sign out"), Button::Kind::Neutral, 20, [this] { account_.signOut(); });
+        button(sure_ ? QStringLiteral("Delete it for good") : QStringLiteral("Delete account"), Button::Kind::Plain, 6, [this] {
+            if (std::exchange(sure_, true)) return account_.removeAccount();
+            rebuild();
+        });
     }
-    y += 6;
-    field_->setPosition(QPointF(0, y));
-    field_->setSize(QSizeF(width, 52));
-    y += 52 + 12;
-    save_->setPosition(QPointF(0, y));
-    save_->setSize(QSizeF(width, 58));
-    y += 58;
-    if (remove_) {
-        remove_->setSize(QSizeF(remove_->implicitWidth(), touch::TARGET));
-        remove_->setPosition(QPointF((width - remove_->width()) / 2, y + 8));
-        y += 8 + touch::TARGET;
+    if (!account_.problem().isEmpty()) say(account_.problem(), colors::Ink);
+    relay();
+}
+
+void AccountPage::send() {
+    if (!field_ || field_->text().trimmed().isEmpty() || account_.busy()) return;
+    const QString typed = field_->text();
+    shown_ == State::Address ? account_.sendCode(typed) : account_.signIn(typed);
+}
+
+double AccountPage::lay(double width) {
+    double y = 0;
+    for (const auto& [item, before] : items_) {
+        y += before;
+        double x = 0;
+        if (auto* text = dynamic_cast<Paragraph*>(item)) {
+            text->wrap(width);
+        } else if (auto* button = dynamic_cast<Button*>(item)) {
+            const bool plain = button->kind() == Button::Kind::Plain;
+            button->setSize(plain ? QSizeF(button->implicitWidth(), touch::TARGET) : QSizeF(width, 58));
+            if (plain) x = (width - button->width()) / 2;
+        } else if (item == field_) {
+            item->setSize(QSizeF(width, 52));
+        } else {
+            item->setSize(QSizeF(width, item->implicitHeight()));
+        }
+        item->setPosition(QPointF(x, y));
+        y += item->height();
     }
     return y;
 }
@@ -152,7 +204,7 @@ CoachPage::CoachPage(Coach& coach, const GymStore& store, const QString& day, QQ
     : Page(parent), coach_(coach), store_(store), day_(day), ground_(new RoundedRect(this)), field_(new TextField(this)),
       send_(new Button(QStringLiteral("Ask"), Button::Kind::Primary, this)) {
     setBack(QStringLiteral("Gym"));
-    setAction(QStringLiteral("Key"));
+    setAction(QStringLiteral("Account"));
     ground_->setColor(colors::Ground);
     field_->setSearch(QStringLiteral("Ask anything about training"));
     field_->setInputHints(PLAIN);

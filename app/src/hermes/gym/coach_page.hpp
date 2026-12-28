@@ -13,25 +13,28 @@ namespace hermes::gym {
 
 class Paragraph;
 
-/// Where the key for the coach is given, and what is sent with a question is said.
-class KeyPage : public Page {
+/// Signing in with a mailed code, and the account once there is one.
+class AccountPage : public Page {
     Q_OBJECT
 public:
-    KeyPage(Coach& coach, QQuickItem* parent);
+    AccountPage(Account& account, QQuickItem* parent);
+    /// The address, or the code; nothing once signed in.
     ui::TextField* field() const { return field_; }
-
-signals:
-    void done();
 
 protected:
     double lay(double width) override;
 
 private:
-    ui::Text* title_;
-    std::vector<Paragraph*> says_;
-    ui::TextField* field_;
-    ui::Button* save_;
-    ui::Button* remove_ = nullptr;
+    enum class State { Address, Code, Free, Premium };
+    State state() const;
+    void rebuild();
+    void send();
+
+    Account& account_;
+    State shown_ = State::Address;
+    bool sure_ = false;
+    std::vector<std::pair<QQuickItem*, double>> items_;
+    ui::TextField* field_ = nullptr;
 };
 
 /// Questions and answers, with every suggested workout behind a button of its own.

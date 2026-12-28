@@ -168,11 +168,13 @@ Asked for by the owner on 2026-12-28 and built the same day, ahead of stage 1.
 
 - **Exercise library.** 148 exercises to pick from, each with its muscles and equipment. Nobody has to type or rename an exercise; one that is missing can still be added with muscles of its own.
 - **Muscle tracking.** The gym start shows a body from the front and behind, for today or the last seven days. A set counts one for each targeted muscle and a half for each assisting one; the colour is full from eight sets. Cardio does not count yet.
+- **Accounts and premium.** An account is a mail address, signed in with a mailed code. Logging, history, muscles and, later, friends are free, and logging needs no account. AI help is premium. Premium is given by command (`server/premium`); nothing is sold yet. The server is a Cloudflare Worker with D1 in `server/`. Stage 2 should build friends on these accounts instead of a Supabase project **(call)**.
 - **AI help.** Questions about training, and workouts planned, changed or reordered, on OpenAI's `gpt-6-luna`.
-  - Optional, and paid by the user with their own key. The key is a file in the app's private storage, outside the gym log and its backup. On iPhone it should move to the Keychain.
-  - A question sends the workouts, the latest 21 gym days, sets per muscle and the library, with `store` off. Runs and location are never sent. The key page says so before the first question.
+  - One central key, held by the server and never in the app. Each account may use $0.50 a month and everyone together $5, both enforced before a question is asked.
+  - A question sends the workouts, the latest 21 gym days, sets per muscle and the library, with `store` off. The mail address, runs and location are never sent. The app says so on the account page.
   - It only suggests. A workout changes when the user accepts it, and logged sets cannot be changed at all.
   - It does not diagnose pain or injury and points to a doctor or physiotherapist.
+- **Before anything is sold:** Apple's paid account, a privacy policy, tax, in-app purchase checked by the server, and the store exception to the licence.
 
 ## Look
 

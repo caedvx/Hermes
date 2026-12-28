@@ -16,6 +16,7 @@ public:
     Button(const QString& label, Kind kind, QQuickItem* parent = nullptr);
     void setLabel(const QString& label);
     QString label() const;
+    Kind kind() const { return kind_; }
 
 protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override;

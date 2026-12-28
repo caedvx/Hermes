@@ -1,0 +1,10 @@
+{
+  "name": "hermes-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "dev": "wrangler d1 migrations apply hermes --local && wrangler dev --port 8790"
+  },
+  "devDependencies": { "wrangler": "^4.177.0" }
+}

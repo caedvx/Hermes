@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { execFileSync } from 'node:child_process';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readEmail } from './src/worker.js';
+
+const stop = text => { console.error(text); process.exit(1); };
+const sql = command => {
+  try {
+    return JSON.parse(execFileSync('npx', ['--yes', 'wrangler', 'd1', 'execute', 'hermes', '--remote', '--json', '--command', command],
+      { cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))[0].results;
+  } catch (error) {
+    return stop(`The database did not answer. If you are logged out, run: npx wrangler login\n${String(error.stdout || error.stderr).slice(0, 400)}`);
+  }
+};
+const day = ms => new Date(ms).toISOString().slice(0, 10);
+
+const [first, second] = process.argv.slice(2);
+if (!first || first === '--help') {
+  console.log(`./premium <email>          premium for ten years
+./premium <email> <days>   premium for that many days from today
+./premium --off <email>    back to free
+./premium --list           who has premium, and what they used this month`);
+} else if (first === '--list') {
+  const month = new Date().toISOString().slice(0, 7);
+  const rows = sql(`SELECT email, premium_until, COALESCE(micros, 0) AS micros FROM account LEFT JOIN spending
+    ON spending.account = account.id AND month = '${month}' WHERE premium_until > ${Date.now()} ORDER BY email`);
+  for (const row of rows) console.log(`${row.email.padEnd(34)} until ${day(row.premium_until)}   $${(row.micros / 1e6).toFixed(4)} this month`);
+  if (!rows.length) console.log('Nobody yet.');
+} else {
+  const off = first === '--off';
+  // Letters in it that mean something to SQL never get past readEmail.
+  const email = readEmail(off ? second : first);
+  const days = second === undefined ? 3650 : Number(second);
+  if (!email || (!off && !(Number.isInteger(days) && days > 0 && days <= 36500))) stop('Use: ./premium <email> [days]');
+  const until = off ? 0 : Date.now() + days * 86_400_000;
+  sql(`INSERT INTO account(email, created, premium_until) VALUES('${email}', ${Date.now()}, ${until})
+    ON CONFLICT(email) DO UPDATE SET premium_until = ${until}`);
+  console.log(off ? `${email} is back to free.` : `${email} has premium until ${day(until)}.`);
+}

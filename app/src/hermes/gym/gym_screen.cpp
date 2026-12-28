@@ -78,10 +78,11 @@ private:
     Button* skip_;
 };
 
-GymScreen::GymScreen(GymStore& store, RestTimer& rest, Coach& coach, const QString& day, QQuickItem* parent)
+GymScreen::GymScreen(GymStore& store, RestTimer& rest, Account& account, Coach& coach, const QString& day, QQuickItem* parent)
     : QQuickItem(parent),
       store_(store),
       rest_(rest),
+      account_(account),
       coach_(coach),
       day_(day),
       enter_(new Tween(1, [this](double at) {
@@ -92,6 +93,12 @@ GymScreen::GymScreen(GymStore& store, RestTimer& rest, Coach& coach, const QStri
       bar_(new RestBar(rest, this)) {
     bar_->setZ(1);
     connect(&rest_, &RestTimer::changed, this, &GymScreen::place);
+    connect(&account_, &Account::changed, this, [this, had = account_.premium()]() mutable {
+        const bool has = account_.premium();
+        if (std::exchange(had, has) == has) return;
+        // Premium opens help for whoever was signing in for it, and closes it when it ends.
+        if (has ? qobject_cast<AccountPage*>(page_) != nullptr : qobject_cast<CoachPage*>(page_) != nullptr) showHelp();
+    });
     showHome();
 }
 
@@ -118,30 +125,31 @@ void GymScreen::show(Page* page, int depth) {
 }
 
 void GymScreen::showHome() {
-    auto* page = new HomePage(store_, day_, this);
+    auto* page = new HomePage(store_, day_, account_.premium(), this);
     connect(page, &HomePage::openWorkout, this, [this](qint64 id) { showWorkout(id); });
     connect(page, &HomePage::newWorkout, this, [this] {
         showEdit(store_.addWorkout(QStringLiteral("New workout")));
         if (auto* edit = qobject_cast<EditPage*>(page_)) edit->nameField()->focusField();
     });
-    connect(page, &HomePage::ask, this, [this] { coach_.hasKey() ? showCoach() : showKey(); });
+    connect(page, &HomePage::ask, this, [this] { showHelp(); });
     show(page, 0);
 }
 
 void GymScreen::showCoach() {
     auto* page = new CoachPage(coach_, store_, day_, this);
     connect(page, &Page::back, this, [this] { showHome(); });
-    connect(page, &Page::action, this, [this] { showKey(); });
+    connect(page, &Page::action, this, [this] { showAccount(); });
     connect(page, &CoachPage::openWorkout, this, [this](qint64 id) { showWorkout(id); });
     show(page, 1);
 }
 
-void GymScreen::showKey() {
-    auto* page = new KeyPage(coach_, this);
-    const auto leave = [this] { coach_.hasKey() ? showCoach() : showHome(); };
-    connect(page, &Page::back, this, leave);
-    connect(page, &KeyPage::done, this, leave);
-    show(page, 2);
+void GymScreen::showHelp() { account_.premium() ? showCoach() : showAccount(); }
+
+void GymScreen::showAccount() {
+    account_.refresh();
+    auto* page = new AccountPage(account_, this);
+    connect(page, &Page::back, this, [this] { showHome(); });
+    show(page, 1);
 }
 
 void GymScreen::showWorkout(std::int64_t id) {

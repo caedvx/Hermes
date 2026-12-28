@@ -8,6 +8,7 @@
 #include <optional>
 
 namespace hermes {
+class Account;
 class Coach;
 class RestTimer;
 }
@@ -25,7 +26,7 @@ class RestBar;
 class GymScreen : public QQuickItem {
     Q_OBJECT
 public:
-    GymScreen(GymStore& store, RestTimer& rest, Coach& coach, const QString& day, QQuickItem* parent = nullptr);
+    GymScreen(GymStore& store, RestTimer& rest, Account& account, Coach& coach, const QString& day, QQuickItem* parent = nullptr);
     void setDay(const QString& day);
     /// The keyboard is up: the rest timer makes room.
     void setTyping(bool typing);
@@ -38,7 +39,9 @@ public:
     void showExercise(std::int64_t workout, std::int64_t exercise);
     void showEdit(std::int64_t workout);
     void showCoach();
-    void showKey();
+    /// Help itself with premium, else the account.
+    void showHelp();
+    void showAccount();
     void showLibrary(std::int64_t workout, bool fromEdit);
 
 protected:
@@ -52,6 +55,7 @@ private:
 
     GymStore& store_;
     RestTimer& rest_;
+    Account& account_;
     Coach& coach_;
     QString day_;
     Page* page_ = nullptr;

@@ -13,6 +13,7 @@
 #include "hermes/rest_timer.hpp"
 #include "hermes/ui/controls/text_field.hpp"
 
+#include <QFile>
 #include <QTemporaryDir>
 #include <catch2/catch_test_macros.hpp>
 
@@ -27,8 +28,9 @@ struct Gym {
     QTemporaryDir dir;
     hermes::GymStore store{dir.filePath("gym.db")};
     hermes::RestTimer rest{store};
-    hermes::Coach coach{store, hermes::CoachKey(dir.filePath("key")), QUrl("http://127.0.0.1:1/")};
-    GymScreen screen{store, rest, coach, TODAY};
+    hermes::Account account{dir.filePath("account.json"), QUrl("http://127.0.0.1:1")};
+    hermes::Coach coach{store, account};
+    GymScreen screen{store, rest, account, coach, TODAY};
     Gym() { screen.setSize(QSizeF(390, 760)); }
     ExercisePage& exercise() { return dynamic_cast<ExercisePage&>(*screen.page()); }
     QStringList names(std::int64_t workout) const {
@@ -204,20 +206,31 @@ TEST_CASE("a new day starts empty beside last time's numbers") {
     CHECK(gym.screen.page()->texts().contains("80 \u00d7 8"));
 }
 
-TEST_CASE("help asks for a key first and opens once there is one") {
+TEST_CASE("help needs premium, training needs no account") {
     Gym gym;
+    CHECK(gym.screen.page()->texts().contains("Premium"));
     gym.screen.page()->press("Ask for help");
-    CHECK(gym.screen.page()->texts().contains("Help with training"));
-    dynamic_cast<KeyPage&>(*gym.screen.page()).field()->setText("sk-test");
-    gym.screen.page()->press("Save key");
-    CHECK(gym.screen.page()->texts().contains("What do you need?"));
-    gym.screen.showHome();
-    gym.screen.page()->press("Ask for help");
-    gym.screen.page()->press("Plan a new leg day");
-    CHECK(gym.screen.page()->texts().contains("Thinking"));
-    gym.screen.showKey();
-    gym.screen.page()->press("Remove key");
-    CHECK_FALSE(gym.coach.hasKey());
+    CHECK(gym.screen.page()->texts().contains("Mail me a code"));
+    CHECK_FALSE(gym.screen.page()->texts().contains("What do you need?"));
+}
+
+TEST_CASE("a premium account opens help") {
+    QTemporaryDir dir;
+    QFile file(dir.filePath("account.json"));
+    REQUIRE(file.open(QIODevice::WriteOnly));
+    file.write(R"({"token":"t","email":"a@example.com","premium":true})");
+    file.close();
+    hermes::GymStore store(dir.filePath("gym.db"));
+    hermes::RestTimer rest(store);
+    hermes::Account account(file.fileName(), QUrl("http://127.0.0.1:1"));
+    hermes::Coach coach(store, account);
+    GymScreen screen(store, rest, account, coach, TODAY);
+    screen.setSize(QSizeF(390, 760));
+    screen.page()->press("Ask for help");
+    screen.page()->press("Plan a new leg day");
+    CHECK(screen.page()->texts().contains("Thinking"));
+    account.signOut();
+    CHECK(screen.page()->texts().contains("Mail me a code"));
 }
 
 TEST_CASE("history lists what was lifted") {

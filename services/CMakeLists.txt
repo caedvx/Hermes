@@ -4,6 +4,7 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core CorePrivate Network Sql)
 set(CMAKE_AUTOMOC ON)
 
 add_library(hermes_services STATIC
+  src/hermes/account.cpp src/hermes/account.hpp
   src/hermes/coach.cpp src/hermes/coach.hpp
   src/hermes/fix_store.cpp src/hermes/fix_store.hpp
   src/hermes/gym_store.cpp src/hermes/gym_store.hpp

@@ -57,7 +57,8 @@ double stack(const std::vector<Row*>& rows, RoundedRect* panel, double y, double
 
 // ---------------------------------------------------------------- home
 
-HomePage::HomePage(GymStore& store, const QString& day, QQuickItem* parent) : Page(parent), store_(store), day_(day) {
+HomePage::HomePage(GymStore& store, const QString& day, bool premium, QQuickItem* parent)
+    : Page(parent), store_(store), day_(day) {
     QQuickItem* in = column();
     title_ = new Text(QStringLiteral("Gym"), type::text(30, QFont::Bold), colors::Ink, in);
     card_ = makePanel(in);
@@ -83,7 +84,8 @@ HomePage::HomePage(GymStore& store, const QString& day, QQuickItem* parent) : Pa
     new_ = new Button(QStringLiteral("New workout"), Button::Kind::Plain, in);
     connect(new_, &Pressable::clicked, this, &HomePage::newWorkout);
     helpPanel_ = makePanel(in);
-    help_ = new Row(QStringLiteral("Ask for help"), QStringLiteral("Plan, change or reorder a workout"), QString(), helpPanel_);
+    help_ = new Row(QStringLiteral("Ask for help"), QStringLiteral("Plan or change a workout"),
+                    premium ? QString() : QStringLiteral("Premium"), helpPanel_);
     help_->setChevron();
     connect(help_, &Pressable::clicked, this, &HomePage::ask);
     for (const GymWorkout& gone : store_.removedWorkouts()) {
