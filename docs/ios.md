@@ -18,7 +18,7 @@ The second Qt runs on the Mac during the build; the first goes into the app.
 ```sh
 git clone --branch cpp https://github.com/caedvx/Hermes.git
 cd Hermes
-~/Qt/6.12.0/ios/bin/qt-cmake -S . -B build/ios -G Xcode \
+~/Qt/6.12.0/ios/bin/qt-cmake -S . -B build/ios -G Xcode -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DQT_HOST_PATH=$HOME/Qt/6.12.0/macos \
   -DHERMES_BUNDLE_ID=com.example.hermes.proof
 open build/ios/hermes.xcodeproj

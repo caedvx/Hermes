@@ -6,6 +6,8 @@ on:
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    # The build runs the test programs once to list their tests.
+    env: { QT_QPA_PLATFORM: offscreen }
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
@@ -25,7 +27,7 @@ jobs:
           pipx install aqtinstall
           aqt install-qt -O "$HOME/Qt" mac ios 6.12.0 ios -m qtshadertools
           aqt install-qt -O "$HOME/Qt" mac desktop 6.12.0 clang_64 -m qtshadertools
-      - run: ~/Qt/6.12.0/ios/bin/qt-cmake -S . -B build/ios -G Xcode -DQT_HOST_PATH="$HOME/Qt/6.12.0/macos"
+      - run: ~/Qt/6.12.0/ios/bin/qt-cmake -S . -B build/ios -G Xcode -DCMAKE_OSX_ARCHITECTURES=arm64 -DQT_HOST_PATH="$HOME/Qt/6.12.0/macos"
       - run: |
           cmake --build build/ios --config Release --target hermes-proof -- \
             -sdk iphoneos -quiet CODE_SIGNING_ALLOWED=NO
