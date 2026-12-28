@@ -62,7 +62,7 @@ HomePage::HomePage(GymStore& store, const QString& day, bool premium, QQuickItem
     QQuickItem* in = column();
     title_ = new Text(QStringLiteral("Gym"), type::text(30, QFont::Bold), colors::Ink, in);
     card_ = makePanel(in);
-    cardTitle_ = new Text(QStringLiteral("Trained"), type::text(17, QFont::DemiBold), colors::Ink, card_);
+    cardTitle_ = new Text(QStringLiteral("Sets"), type::text(17, QFont::DemiBold), colors::Ink, card_);
     today_ = new Chip(QStringLiteral("Today"), card_);
     week_ = new Chip(QStringLiteral("7 days"), card_);
     body_ = new BodyMap(card_);
@@ -113,8 +113,8 @@ void HomePage::setWeek(bool week) {
     std::ranges::stable_sort(most, std::ranges::greater{}, &std::pair<Muscle, double>::second);
     if (most.size() > 6) most.resize(6);
     for (const auto& [muscle, count] : most) {
-        muscles_.push_back(new Text(text(nameOf(muscle)), type::text(15), colors::Ink2, card_));
-        counts_.push_back(new Text(count == 1 ? QStringLiteral("1 set") : QStringLiteral("%1 sets").arg(count), type::text(15, QFont::DemiBold), colors::Ink, card_));
+        muscles_.push_back(new Text(text(nameOf(muscle)), type::text(14), colors::Ink2, card_));
+        counts_.push_back(new Text(QString::number(count), type::text(14, QFont::DemiBold), colors::Ink, card_));
     }
     if (most.empty())
         muscles_.push_back(new Text(week ? QStringLiteral("Nothing yet") : QStringLiteral("Nothing today"), type::text(15),
@@ -132,14 +132,14 @@ double HomePage::lay(double width) {
     week_->setPosition(QPointF(width - INSET - week_->width(), 10));
     today_->setPosition(QPointF(week_->x() - 6 - today_->width(), 10));
     cardTitle_->setPosition(QPointF(INSET, 10 + (40 - cardTitle_->implicitHeight()) / 2));
-    const double figures = std::min(FIGURES * 174 / 212, width * 0.52);
+    const double figures = std::min(FIGURES * 204 / 212, width * 0.52);
     body_->setPosition(QPointF(INSET - 4, 60));
     body_->setSize(QSizeF(figures, FIGURES));
-    const double left = body_->x() + figures + 20;
+    const double left = body_->x() + figures + 10;
     double at = 60 + (FIGURES - 28 * static_cast<double>(muscles_.size())) / 2 + 3;
     for (std::size_t i = 0; i < muscles_.size(); ++i, at += 28) {
         muscles_[i]->setPosition(QPointF(left, at));
-        muscles_[i]->setWidth(std::max(1.0, width - INSET - 54 - left));
+        muscles_[i]->setWidth(std::max(1.0, width - INSET - left - (i < counts_.size() ? counts_[i]->implicitWidth() + 6 : 0)));
         if (i < counts_.size()) counts_[i]->setPosition(QPointF(width - INSET - counts_[i]->implicitWidth(), at));
     }
     y += card_->height() + 14;

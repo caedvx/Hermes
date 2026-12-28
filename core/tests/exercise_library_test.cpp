@@ -27,6 +27,13 @@ TEST_CASE("exercises are found whatever the case, and unknown ones are not") {
     CHECK_FALSE(findExercise(""));
 }
 
+TEST_CASE("an exercise of the user's own trains what all of that ending train") {
+    CHECK(likelyMuscles("leg raise") == std::vector{Muscle::Abs});
+    CHECK(likelyMuscles("Raise").empty());
+    CHECK(likelyMuscles("aise").empty());
+    CHECK(likelyMuscles("").empty());
+}
+
 TEST_CASE("plates make the weight on one side of a 20 kg bar") {
     CHECK(platesPerSide(80'000) == std::vector<std::int64_t>{25'000, 5'000});
     CHECK(platesPerSide(142'500) == std::vector<std::int64_t>{25'000, 25'000, 10'000, 1'250});

@@ -162,12 +162,31 @@ std::span<const LibraryExercise> exerciseLibrary() {
     return all;
 }
 
-const LibraryExercise* findExercise(std::string_view name) {
+namespace {
+
+bool same(std::string_view a, std::string_view b) {
     const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    return std::ranges::equal(a, b, {}, lower, lower);
+}
+
+}  // namespace
+
+std::vector<Muscle> likelyMuscles(std::string_view name) {
+    std::vector<Muscle> shared;
+    if (name.empty()) return shared;
+    for (const LibraryExercise& each : exerciseLibrary()) {
+        if (each.name.size() <= name.size()) continue;
+        const std::size_t start = each.name.size() - name.size();
+        if (each.name[start - 1] != ' ' || !same(each.name.substr(start), name)) continue;
+        if (!shared.empty() && shared != each.main) return {};
+        shared = each.main;
+    }
+    return shared;
+}
+
+const LibraryExercise* findExercise(std::string_view name) {
     const auto all = exerciseLibrary();
-    const auto found = std::ranges::find_if(all, [&](const LibraryExercise& each) {
-        return std::ranges::equal(each.name, name, {}, lower, lower);
-    });
+    const auto found = std::ranges::find_if(all, [&](const LibraryExercise& each) { return same(each.name, name); });
     return found == all.end() ? nullptr : &*found;
 }
 

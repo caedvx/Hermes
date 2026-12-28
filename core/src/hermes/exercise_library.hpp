@@ -31,6 +31,8 @@ struct LibraryExercise {
 std::span<const LibraryExercise> exerciseLibrary();
 /// Upper and lower case count as the same; null for an exercise of the user's own.
 const LibraryExercise* findExercise(std::string_view name);
+/// For a name like "Leg raise": what every exercise ending in it trains, or nothing when they differ.
+std::vector<Muscle> likelyMuscles(std::string_view name);
 
 std::string_view nameOf(BodyPart part);
 std::string_view nameOf(Equipment equipment);

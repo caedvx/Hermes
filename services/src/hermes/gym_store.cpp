@@ -265,11 +265,14 @@ std::map<Muscle, double> GymStore::muscleSets(const QString& fromDay) const {
                                        "ON e.id = s.exercise WHERE s.day >= ? AND s.reps > 0 GROUP BY e.id", {fromDay});
     while (query.next()) {
         const double sets = query.value(2).toDouble();
-        if (const LibraryExercise* known = findExercise(query.value(1).toString().toStdString())) {
+        const std::string name = query.value(1).toString().toStdString();
+        if (const LibraryExercise* known = findExercise(name)) {
             for (const Muscle muscle : known->main) all[muscle] += sets;
             for (const Muscle muscle : known->assisting) all[muscle] += sets / 2;
         } else if (const auto found = own.find(query.value(0).toLongLong()); found != own.end()) {
             for (const Muscle muscle : found->second) all[muscle] += sets;
+        } else {
+            for (const Muscle muscle : likelyMuscles(name)) all[muscle] += sets;
         }
     }
     return all;
