@@ -1,0 +1,17 @@
+name: Build
+on:
+  push:
+    branches: [cpp]
+  workflow_dispatch:
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: jurplel/install-qt-action@v4
+        with: { version: 6.12.0, modules: qtshadertools }
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache g++-14 libgl1-mesa-dev libegl1-mesa-dev
+      - run: cmake --preset dev -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+      - run: cmake --build --preset dev -j4
+      - run: ctest --preset dev
