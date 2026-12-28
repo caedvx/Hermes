@@ -13,6 +13,7 @@ class Recorder : public QObject {
     Q_OBJECT
 public:
     Recorder(FixStore& store, LocationSource& source);
+    /// Also asks for location again when an open recording was refused it.
     void start();
     /// Goes on with the recording a crash left open, if there is one.
     void resume();

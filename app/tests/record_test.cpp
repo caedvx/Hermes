@@ -59,3 +59,22 @@ TEST_CASE("a recording left open is offered again") {
     s.recorder.finish();
     CHECK(screen.title() == "Ready");
 }
+
+TEST_CASE("after a refusal the same recording can go on once location is allowed") {
+    Setup s;
+    s.store.begin(0);
+    RecordScreen screen(s.recorder);
+    s.source.refuseWith(LocationState::Denied);
+    s.recorder.resume();
+    CHECK(screen.title() == "Location is off for Hermes");
+    s.source.refuseWith(LocationState::Recording);
+    s.recorder.start();
+    CHECK(screen.title() == "Recording");
+    s.recorder.finish();
+    CHECK_FALSE(s.store.unfinished().has_value());
+}
+
+TEST_CASE("the notification says time and distance") {
+    CHECK(hermes::proof::progressText({.meters = 2413, .durationMs = 754'000}) == "12:34, 2.41 km");
+    CHECK(hermes::proof::progressText({.meters = 0, .durationMs = 3'605'000}) == "1:00:05, 0.00 km");
+}

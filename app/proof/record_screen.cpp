@@ -35,6 +35,10 @@ QString titleFor(const Recorder& recorder) {
 
 }  // namespace
 
+QString progressText(const TrackReport& report) {
+    return QStringLiteral("%1, %2 km").arg(clockText(report.durationMs)).arg(report.meters / 1000, 0, 'f', 2);
+}
+
 RecordScreen::RecordScreen(Recorder& recorder, QQuickItem* parent)
     : QQuickItem(parent),
       recorder_(recorder),
@@ -44,6 +48,7 @@ RecordScreen::RecordScreen(Recorder& recorder, QQuickItem* parent)
       start_(new Button(QStringLiteral("Start"), Button::Kind::Primary, this)),
       resume_(new Button(QStringLiteral("Continue"), Button::Kind::Primary, this)),
       settings_(new Button(QStringLiteral("Open settings"), Button::Kind::Primary, this)),
+      retry_(new Button(QStringLiteral("Try again"), Button::Kind::Neutral, this)),
       finish_(new Button(QStringLiteral("Finish"), Button::Kind::Neutral, this)),
       crash_(new Button(QStringLiteral("Crash now"), Button::Kind::Neutral, this)) {
     const std::array names{"Time", "Longest gap", "Gaps over 10 s", "Points"};
@@ -51,6 +56,7 @@ RecordScreen::RecordScreen(Recorder& recorder, QQuickItem* parent)
         facts_[i] = {new Text(QLatin1StringView(names[i]), type::text(16), colors::Ink3, this),
                      new Text({}, type::text(20, QFont::DemiBold), colors::Ink, this)};
     connect(start_, &Pressable::clicked, this, [this] { recorder_.start(); });
+    connect(retry_, &Pressable::clicked, this, [this] { recorder_.start(); });
     connect(resume_, &Pressable::clicked, this, [this] { recorder_.resume(); });
     connect(finish_, &Pressable::clicked, this, [this] { recorder_.finish(); });
     connect(settings_, &Pressable::clicked, this, &RecordScreen::openSettings);
@@ -74,12 +80,13 @@ void RecordScreen::refresh() {
     facts_[2].value->setText(QString::number(report.gapsOver10s));
     facts_[3].value->setText(QString::number(report.fixes));
 
-    const bool waiting = recorder_.state() == LocationState::Starting;
+    const bool idle = recorder_.state() == LocationState::Stopped;
     const bool cutOff = recorder_.interrupted();
     settings_->setVisible(offersSettings());
-    resume_->setVisible(cutOff && !waiting && !offersSettings());
-    start_->setVisible(!recorder_.active() && !cutOff && !waiting && !offersSettings());
-    finish_->setVisible(recorder_.active() || cutOff || waiting);
+    retry_->setVisible(offersSettings());
+    resume_->setVisible(cutOff && idle);
+    start_->setVisible(!recorder_.active() && !cutOff && idle);
+    finish_->setVisible(recorder_.active() || cutOff || !idle);
     crash_->setVisible(recorder_.active() && recorder_.state() == LocationState::Recording);
     place();
 }
@@ -112,7 +119,7 @@ void RecordScreen::place() {
     }
 
     std::vector<Button*> shown;
-    for (Button* button : {start_, resume_, settings_, finish_, crash_})
+    for (Button* button : {start_, resume_, settings_, retry_, finish_, crash_})
         if (button->isVisible()) shown.push_back(button);
     if (shown.empty()) return;
     const double each = (right - left - 12 * static_cast<double>(shown.size() - 1)) / static_cast<double>(shown.size());

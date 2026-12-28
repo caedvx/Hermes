@@ -13,8 +13,7 @@ Recorder::Recorder(FixStore& store, LocationSource& source) : store_(store), sou
 }
 
 void Recorder::start() {
-    if (recording_) return;
-    fixes_.clear();
+    if (!recording_) fixes_.clear();
     source_.start();
 }
 

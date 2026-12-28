@@ -3,3 +3,4 @@ deps/
 .superpowers/
 node_modules/
 .expo/
+/third_party/

@@ -9,6 +9,14 @@ add_library(hermes_services STATIC
   src/hermes/replay_source.cpp src/hermes/replay_source.hpp)
 target_include_directories(hermes_services PUBLIC src)
 target_link_libraries(hermes_services PUBLIC hermes_core Qt6::Core PRIVATE Qt6::Sql hermes_warnings)
+if(ANDROID)
+  target_sources(hermes_services PRIVATE
+    src/hermes/android/android_source.cpp src/hermes/android/android_source.hpp)
+elseif(IOS)
+  target_sources(hermes_services PRIVATE src/hermes/ios/ios_source.mm src/hermes/ios/ios_source.hpp)
+  set_source_files_properties(src/hermes/ios/ios_source.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+  target_link_libraries(hermes_services PRIVATE "-framework CoreLocation" "-framework UIKit")
+endif()
 
 if(NOT HERMES_PHONE)
   add_subdirectory(tests)

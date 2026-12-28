@@ -16,16 +16,38 @@ qt_add_shaders(hermes_ui "hermes_shaders" BATCHABLE
 qt_add_resources(hermes_ui "hermes_fonts" PREFIX "/"
   FILES fonts/geist_medium.ttf fonts/geist_semi_bold.ttf fonts/geist_bold.ttf)
 
+add_library(hermes_map STATIC
+  src/hermes/map/map_item.cpp src/hermes/map/map_item.hpp
+  src/hermes/map/map_style.cpp src/hermes/map/map_style.hpp)
+target_include_directories(hermes_map PUBLIC src)
+target_link_libraries(hermes_map PUBLIC Qt6::Quick hermes_core
+  PRIVATE QMapLibre::Core QMapLibre::QuickPrivate hermes_warnings)
+if(HERMES_SANITIZE)
+  # MapLibre has no runtime type information, which this one check looks up.
+  target_compile_options(hermes_map PRIVATE -fno-sanitize=vptr)
+endif()
+# The library's texture nodes are private headers without an install path.
+target_include_directories(hermes_map SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/maplibre-native-qt/src/quick)
+target_compile_definitions(hermes_map PRIVATE $<$<BOOL:${APPLE}>:HERMES_METAL>)
+qt_add_resources(hermes_map "hermes_map_styles" PREFIX "/map" BASE src/hermes/map
+  FILES src/hermes/map/night.json src/hermes/map/day.json)
+
 add_library(hermes_proof_screens STATIC
   proof/frame_meter.cpp proof/frame_meter.hpp
+  proof/map_screen.cpp proof/map_screen.hpp
   proof/proof_window.cpp proof/proof_window.hpp
   proof/record_screen.cpp proof/record_screen.hpp
   proof/sets_screen.cpp proof/sets_screen.hpp)
 target_include_directories(hermes_proof_screens PUBLIC proof)
-target_link_libraries(hermes_proof_screens PUBLIC hermes_ui hermes_services PRIVATE hermes_warnings)
+target_link_libraries(hermes_proof_screens PUBLIC hermes_ui hermes_map hermes_services PRIVATE hermes_warnings)
 
 qt_add_executable(hermes-proof proof/main.cpp)
 target_link_libraries(hermes-proof PRIVATE hermes_proof_screens hermes_warnings)
+if(ANDROID)
+  include(android.cmake)
+elseif(IOS)
+  include(ios.cmake)
+endif()
 
 if(NOT HERMES_PHONE)
   add_subdirectory(tests)

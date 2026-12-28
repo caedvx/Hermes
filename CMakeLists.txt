@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 cmake_minimum_required(VERSION 3.28)
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  set(CMAKE_OSX_DEPLOYMENT_TARGET 18.0 CACHE STRING "Oldest iOS")
+endif()
 project(hermes LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -7,6 +10,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+# Before the sanitizer flags, which are for our own code.
+include(cmake/maplibre.cmake)
 
 option(HERMES_SANITIZE "Address and undefined-behaviour checks" OFF)
 if(HERMES_SANITIZE)

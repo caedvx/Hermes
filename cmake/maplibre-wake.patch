@@ -1,0 +1,41 @@
+diff --git a/src/core/map_renderer.cpp b/src/core/map_renderer.cpp
+index a1b3a4a..30cc4fa 100644
+--- a/src/core/map_renderer.cpp
++++ b/src/core/map_renderer.cpp
+@@ -30,7 +30,7 @@ bool needsToForceScheduler() {
+     static QThreadStorage<bool> force;
+ 
+     if (!force.hasLocalData()) {
+-        force.setLocalData(mbgl::Scheduler::GetCurrent() == nullptr);
++        force.setLocalData(mbgl::Scheduler::GetCurrent(false) == nullptr);
+     }
+ 
+     return force.localData();
+@@ -77,11 +77,11 @@ MapRenderer::MapRenderer(qreal pixelRatio,
+     if (m_forceScheduler) {
+         Scheduler *scheduler = getScheduler();
+ 
+-        if (mbgl::Scheduler::GetCurrent() == nullptr) {
++        if (mbgl::Scheduler::GetCurrent(false) == nullptr) {
+             mbgl::Scheduler::SetCurrent(scheduler);
+         }
+ 
+-        connect(scheduler, &Scheduler::needsProcessing, this, &MapRenderer::needsRendering);
++        connect(scheduler, &Scheduler::needsProcessing, this, &MapRenderer::needsRendering, Qt::DirectConnection);
+     }
+ }
+ 
+@@ -110,11 +110,11 @@ MapRenderer::MapRenderer(qreal pixelRatio,
+     if (m_forceScheduler) {
+         Scheduler *scheduler = getScheduler();
+ 
+-        if (mbgl::Scheduler::GetCurrent() == nullptr) {
++        if (mbgl::Scheduler::GetCurrent(false) == nullptr) {
+             mbgl::Scheduler::SetCurrent(scheduler);
+         }
+ 
+-        connect(scheduler, &Scheduler::needsProcessing, this, &MapRenderer::needsRendering);
++        connect(scheduler, &Scheduler::needsProcessing, this, &MapRenderer::needsRendering, Qt::DirectConnection);
+     }
+ }
+ #endif
