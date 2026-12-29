@@ -24,6 +24,7 @@ public:
         float pad;          // 92
         float fill[4];      // 96, premultiplied
         float border[4];    // 112, premultiplied
+        float foot[4];      // 128, premultiplied: what the fill turns into towards the bottom edge
     } values{};
 };
 

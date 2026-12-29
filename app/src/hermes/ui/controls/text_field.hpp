@@ -26,6 +26,8 @@ public:
     void setHeading();
     /// The one number of a page: very large, with no ground until it is typed in.
     void setBig(double px);
+    /// The same, left aligned.
+    void setHero(double px);
     /// Left aligned, with a hint while it is empty.
     void setSearch(const QString& hint);
     /// The text's own width.

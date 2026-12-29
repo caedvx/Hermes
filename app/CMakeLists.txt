@@ -37,6 +37,9 @@ add_library(hermes_gym STATIC ${gym_sources})
 target_include_directories(hermes_gym PUBLIC src)
 target_link_libraries(hermes_gym PUBLIC hermes_ui hermes_services PRIVATE hermes_warnings)
 
+file(GLOB figure_files RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS figure/*.jpg figure/*.png figure/*.txt)
+qt_add_resources(hermes_gym "hermes_figure" PREFIX "/" FILES ${figure_files})
+
 add_library(hermes_proof_screens STATIC
   proof/frame_meter.cpp proof/frame_meter.hpp
   proof/map_screen.cpp proof/map_screen.hpp

@@ -13,69 +13,11 @@ class TextField;
 
 namespace hermes::gym {
 
-class BodyMap;
 class Chip;
+class Paragraph;
 class Row;
 
-/// The start: what was trained, and the workouts.
-class HomePage : public Page {
-    Q_OBJECT
-public:
-    HomePage(GymStore& store, const QString& day, bool premium, QQuickItem* parent);
-    /// Today's muscles, or those of the last seven days.
-    void setWeek(bool week);
-
-signals:
-    void openWorkout(qint64 workout);
-    void newWorkout();
-    void ask();
-
-protected:
-    double lay(double width) override;
-
-private:
-    GymStore& store_;
-    QString day_;
-    ui::Text* title_;
-    ui::RoundedRect* card_;
-    ui::Text* cardTitle_;
-    Chip* today_;
-    Chip* week_;
-    BodyMap* body_;
-    std::vector<ui::Text*> muscles_;
-    std::vector<ui::Text*> counts_;
-    ui::RoundedRect* list_;
-    std::vector<Row*> rows_;
-    ui::Button* new_;
-    ui::RoundedRect* helpPanel_;
-    Row* help_;
-    std::vector<ui::Button*> removed_;
-};
-
-/// A workout's exercises with how far today's session is.
-class WorkoutPage : public Page {
-    Q_OBJECT
-public:
-    WorkoutPage(GymStore& store, const QString& day, const GymWorkout& workout, QQuickItem* parent);
-
-signals:
-    void openExercise(qint64 exercise);
-    void addExercises();
-
-protected:
-    double lay(double width) override;
-
-private:
-    ui::Text* title_;
-    ui::Text* detail_;
-    ui::RoundedRect* list_;
-    std::vector<Row*> rows_;
-    ui::Button* start_;
-
-    void placeFoot() override;
-};
-
-/// The same workout to rename, reorder and cut.
+/// The same workout to rename and cut, with the sets of every exercise.
 class EditPage : public Page {
     Q_OBJECT
 public:
@@ -91,7 +33,8 @@ protected:
 
 private:
     struct Line {
-        ui::Text* name;
+        Paragraph* name;
+        ui::Text* sets;
         std::vector<QQuickItem*> keys;
     };
     void rebuild();
@@ -100,6 +43,7 @@ private:
     GymWorkout workout_;
     ui::TextField* name_ = nullptr;
     std::vector<Line> lines_;
+    ui::Text* setsLabel_ = nullptr;
     ui::Button* add_ = nullptr;
     ui::Button* remove_ = nullptr;
 };

@@ -90,14 +90,20 @@ public:
     std::vector<QString> ownExercises() const;
     /// For an exercise the library does not know.
     void setMuscles(std::int64_t exercise, const std::vector<Muscle>& main);
+    /// The muscles an exercise trains most, the user's own exercises too.
+    std::vector<Muscle> muscles(std::int64_t exercise) const;
     /// The sets done stay with the exercise.
     void rename(std::int64_t exercise, const QString& name);
     QString name(std::int64_t exercise) const;
+    /// 0 when there is none of that name.
+    std::int64_t exercise(const QString& name) const;
 
     /// A set with neither number is removed. The time is kept from when it was first stored.
     void save(const QString& day, std::int64_t exercise, int number, const GymSet& set, std::int64_t timeMs = 0);
     /// When the day's first set was stored; 0 when unknown.
     std::int64_t startedMs(const QString& day) const;
+    /// When its last one was; 0 when unknown.
+    std::int64_t endedMs(const QString& day) const;
     /// The last day any exercise of the workout was done; empty when never.
     QString lastDay(std::int64_t workout) const;
     /// Sets each muscle worked from that day on. Assisting counts half.

@@ -14,6 +14,7 @@ public:
     explicit RoundedRect(QQuickItem* parent = nullptr);
 
     void setColor(const QColor& color);
+    void setGradient(const QColor& top, const QColor& bottom);
     void setRadius(double radius);
     void setBorder(const QColor& color, double width);
 
@@ -22,6 +23,7 @@ protected:
 
 private:
     QColor color_ = Qt::transparent;
+    QColor foot_ = Qt::transparent;
     QColor borderColor_ = Qt::transparent;
     double radius_ = 0;
     double borderWidth_ = 0;

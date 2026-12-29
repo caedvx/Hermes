@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "hermes/gym/home_page.hpp"
+
+#include "hermes/gym/figure.hpp"
+#include "hermes/gym/format.hpp"
+#include "hermes/gym/parts.hpp"
+#include "hermes/gym/stage.hpp"
+#include "hermes/ui/anim/tween.hpp"
+#include "hermes/ui/controls/button.hpp"
+#include "hermes/ui/scene/picture.hpp"
+#include "hermes/ui/theme/theme.hpp"
+
+#include <QDate>
+#include <QDateTime>
+#include <QFontMetricsF>
+#include <QLocale>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+namespace hermes::gym {
+
+using namespace ui;
+
+namespace {
+
+constexpr double HEADER = 60;
+constexpr double START = 58;
+constexpr double INFO = 72;
+constexpr double NAMES = 50;
+constexpr double LEAST_STAGE = 200;
+/// How far down the stage the three rows of numbers stand.
+constexpr std::array ROWS{0.10, 0.27, 0.64};
+
+struct Place {
+    Muscle muscle;
+    /// In the figure's own pixels.
+    QPointF at;
+    bool left;
+    int row;
+};
+constexpr std::array FRONT{Place{Muscle::FrontDelts, {64, 160}, true, 0}, Place{Muscle::Chest, {120, 186}, true, 1},
+                           Place{Muscle::Quads, {114, 495}, true, 2},     Place{Muscle::SideDelts, {283, 168}, false, 0},
+                           Place{Muscle::Biceps, {270, 240}, false, 1},   Place{Muscle::Calves, {214, 684}, false, 2}};
+constexpr std::array BACK{Place{Muscle::Traps, {132, 184}, true, 0},      Place{Muscle::Lats, {109, 268}, true, 1},
+                          Place{Muscle::Hamstrings, {117, 512}, true, 2}, Place{Muscle::RearDelts, {260, 172}, false, 0},
+                          Place{Muscle::Triceps, {278, 240}, false, 1},   Place{Muscle::Glutes, {200, 401}, false, 2}};
+
+int setsLeft(const GymStore& store, const QString& day, const GymExercise& exercise) {
+    return exercise.sets - static_cast<int>(store.sets(day, exercise.id).size());
+}
+
+}  // namespace
+
+std::int64_t nextWorkout(const GymStore& store, const QString& day) {
+    std::int64_t best = 0;
+    QString oldest;
+    std::size_t most = 0;
+    for (const GymWorkout& each : store.workouts()) {
+        std::size_t done = 0;
+        for (const GymExercise& exercise : store.exercises(each.id)) done += store.sets(day, exercise.id).size();
+        if (done > most) {
+            most = done;
+            best = each.id;
+        }
+        const QString last = store.lastDay(each.id);
+        if (most == 0 && !last.isEmpty() && (oldest.isEmpty() || last < oldest)) {
+            oldest = last;
+            best = each.id;
+        }
+        if (best == 0) best = each.id;
+    }
+    return best;
+}
+
+HomePage::HomePage(GymStore& store, const QString& day, std::int64_t chosen, QQuickItem* parent)
+    : Page(parent), store_(store), day_(day), workouts_(store.workouts()) {
+    QQuickItem* in = column();
+    const QDate date = QDate::fromString(day_, Qt::ISODate);
+    week_ = store_.muscleSets(date.addDays(-6).toString(Qt::ISODate));
+    glow_ = new Picture(in);
+    glow_->setImage(stageLight());
+    title_ = new Text(QLocale::c().dayName(date.dayOfWeek()), type::text(29, QFont::Bold), colors::Ink, in);
+    detail_ = new Text(QStringLiteral("Sets, last 7 days"), type::text(15), colors::Ink2, in);
+    settings_ = new Key(Sign::Sliders, false, in);
+    settings_->setBare();
+    connect(settings_, &Key::struck, this, &HomePage::openSettings);
+    figure_ = new Figure(in);
+    labels_ = new QQuickItem(in);
+    fade_ = new Tween(1, [this](double opacity) { labels_->setOpacity(opacity); }, this);
+    connect(figure_, &Figure::turning, this, [this] { fade_->to(0, motion::QUICK); });
+    connect(figure_, &Figure::rested, this, [this] {
+        rebuildCallouts();
+        fade_->to(1, motion::MOVE);
+    });
+
+    QStringList names;
+    for (const GymWorkout& each : workouts_) names << each.name;
+    names_ = new Segments(names, in);
+    names_->setVisible(!names.empty());
+    connect(names_, &Segments::chosen, this, [this](int index) {
+        choose(index);
+        emit chose(workouts_[static_cast<std::size_t>(index)].id);
+    });
+    new_ = new Key(Sign::Plus, false, in);
+    new_->setBare();
+    connect(new_, &Key::struck, this, &HomePage::newWorkout);
+    start_ = new Button(QString(), Button::Kind::Primary, in);
+    connect(start_, &Pressable::clicked, this, &HomePage::start);
+
+    const auto at = std::ranges::find(workouts_, chosen ? chosen : nextWorkout(store_, day_), &GymWorkout::id);
+    choose(at == workouts_.end() ? workouts_.empty() ? -1 : 0 : static_cast<int>(at - workouts_.begin()));
+}
+
+void HomePage::choose(int index) {
+    const bool first = index_ < 0;
+    index_ = index;
+    names_->select(index);
+    aimed_.clear();
+    exercises_.clear();
+    if (plan_) {
+        plan_->disconnect(this);
+        plan_->setVisible(false);
+        plan_->deleteLater();
+        plan_ = nullptr;
+    }
+    if (index < 0) {
+        start_->setLabel(QStringLiteral("New workout"));
+    } else {
+        const GymWorkout& workout = workouts_[static_cast<std::size_t>(index)];
+        exercises_ = store_.exercises(workout.id);
+        double behind = 0;
+        double before = 0;
+        bool begun = false;
+        under_.clear();
+        QString set;
+        bool left = false;
+        for (const GymExercise& each : exercises_) {
+            for (const Muscle muscle : store_.muscles(each.id)) {
+                aimed_.insert(muscle);
+                (seenFromBehind(muscle) ? behind : before) += each.sets;
+            }
+            begun = begun || !store_.sets(day_, each.id).empty();
+            if (!left && setsLeft(store_, day_, each) > 0) {
+                left = true;
+                under_ = each.name;
+                set = QStringLiteral("Set %1 of %2").arg(each.sets - setsLeft(store_, day_, each) + 1).arg(each.sets);
+            }
+        }
+        const QString last = store_.lastDay(workout.id);
+        if (!begun) under_.clear();
+        const QString since = sessionText(store_.startedMs(day_), QDateTime::currentMSecsSinceEpoch());
+        const QString when = begun && left    ? (since.isEmpty() ? set : QStringLiteral("%1, %2").arg(set, since.toLower()))
+                             : begun         ? QStringLiteral("All sets done today")
+                             : last.isEmpty() ? QStringLiteral("Not done yet")
+                                              : QStringLiteral("Last time %1").arg(inSentence(dayText(last, day_)));
+        plan_ = new Row(QString(), when, QString(), column());
+        plan_->setChevron();
+        plan_->setHairline(false);
+        connect(plan_, &Pressable::clicked, this, [this, id = workout.id] { emit openWorkout(id); });
+        const bool named = workout.name != QLatin1StringView("My workout") && workout.name != QLatin1StringView("New workout");
+        start_->setLabel(exercises_.empty() ? QStringLiteral("Add exercises")
+                         : !left      ? QStringLiteral("See how it went")
+                                      : (begun ? QStringLiteral("Resume %1") : QStringLiteral("Start %1")).arg(named ? workout.name : QStringLiteral("workout")));
+        figure_->showBack(behind > before, !first);
+    }
+    figure_->setColours({week_, aimed_, figureLook(store_)});
+    rebuildCallouts();
+    relay();
+}
+
+void HomePage::start() {
+    if (index_ < 0) return emit newWorkout();
+    const std::int64_t workout = workouts_[static_cast<std::size_t>(index_)].id;
+    if (exercises_.empty()) return emit addExercises(workout);
+    for (const GymExercise& each : exercises_)
+        if (setsLeft(store_, day_, each) > 0) return emit openExercise(workout, each.id);
+    emit openSummary(workout);
+}
+
+void HomePage::rebuildCallouts() {
+    for (QQuickItem* old : labels_->childItems()) {
+        old->setVisible(false);
+        old->deleteLater();
+    }
+    callouts_.clear();
+    for (const Place& each : figure_->back() ? BACK : FRONT) {
+        const auto found = week_.find(each.muscle);
+        const bool lit = aimed_.contains(each.muscle);
+        Callout made{each.muscle, each.at, each.left, each.row, nullptr, nullptr, new RoundedRect(labels_), new RoundedRect(labels_)};
+        made.line->setColor(colors::white(0.33));
+        made.dot->setColor(colors::Ink);
+        made.dot->setRadius(2.5);
+        made.count = new Text(QString::number(found == week_.end() ? 0 : found->second), type::text(21, QFont::Bold),
+                              lit ? colors::Ink : colors::Ink3, labels_);
+        made.name = new Text(nameText(each.muscle), type::text(14), lit ? colors::Ink : colors::Ink3, labels_);
+        callouts_.push_back(made);
+    }
+    relay();
+}
+
+QString HomePage::planText(double width) const {
+    if (exercises_.empty()) return QStringLiteral("No exercises yet");
+    if (!under_.isEmpty()) return under_;
+    const QFontMetricsF metrics(type::text(17, QFont::DemiBold));
+    QString best = exercises_.front().name;
+    QStringList names;
+    for (const GymExercise& each : exercises_) {
+        names << each.name;
+        const auto more = std::ssize(exercises_) - names.size();
+        const QString all = names.join(QStringLiteral(", "));
+        const QString text = more > 0 ? QStringLiteral("%1 and %2 more").arg(all).arg(more) : all;
+        if (names.size() > 1 && metrics.horizontalAdvance(text) > width) break;
+        best = text;
+    }
+    return best;
+}
+
+double HomePage::lay(double width) {
+    const double height = std::max(viewHeight(), HEADER + LEAST_STAGE + NAMES + INFO + START + 24);
+    title_->setPosition(QPointF(0, 0));
+    detail_->setPosition(QPointF(0, title_->implicitHeight() - 2));
+    settings_->setSize(QSizeF(touch::TARGET, touch::TARGET));
+    settings_->setPosition(QPointF(width + 14 - touch::TARGET, 0));
+
+    double y = height - START;
+    start_->setPosition(QPointF(0, y));
+    start_->setSize(QSizeF(width, START));
+    if (plan_) {
+        y -= INFO + 4;
+        plan_->setTitle(planText(width - 26));
+        plan_->setPosition(QPointF(0, y));
+        plan_->setSize(QSizeF(width, INFO));
+    }
+    y -= NAMES + (plan_ ? 2 : 14);
+    names_->setPosition(QPointF(0, y));
+    names_->setSize(QSizeF(width - 44, NAMES));
+    new_->setSize(QSizeF(touch::TARGET, touch::TARGET));
+    new_->setPosition(QPointF(width + 14 - touch::TARGET, y + 1));
+
+    const double top = HEADER - 8;
+    const double stage = y - 12 - top;
+    glow_->setPosition(QPointF(-touch::GUTTER, -12));
+    glow_->setSize(QSizeF(width + 2 * touch::GUTTER, y + 12));
+    const double tall = std::min(stage - 8, (width - 150) * FIGURE_HIGH / FIGURE_WIDE);
+    const double scale = tall / FIGURE_HIGH;
+    figure_->setSize(QSizeF(FIGURE_WIDE * scale, tall));
+    figure_->setPosition(QPointF((width - figure_->width()) / 2, top + (stage - tall) / 2));
+    labels_->setPosition(QPointF(0, top));
+    labels_->setSize(QSizeF(width, stage));
+    // On a low stage the upper two rows still keep apart.
+    constexpr double APART = 58;
+    const std::array rows{std::max(0.0, std::min(ROWS[0] * stage, ROWS[1] * stage - APART)), std::max(APART, ROWS[1] * stage), ROWS[2] * stage};
+    for (const Callout& each : callouts_) {
+        const double at = rows[static_cast<std::size_t>(each.row)];
+        const double count = each.count->implicitWidth();
+        each.count->setPosition(QPointF(each.left ? 0 : width - count, at - 1));
+        each.name->setPosition(QPointF(each.left ? 0 : width - each.name->implicitWidth(), at + each.count->implicitHeight() - 5));
+        const QPointF from(each.left ? count + 8 : width - count - 8, at + each.count->implicitHeight() / 2 - 1);
+        const QPointF to(figure_->x() + each.at.x() * scale, figure_->y() - top + each.at.y() * scale);
+        const QLineF line(from, to);
+        each.line->setSize(QSizeF(line.length(), 1));
+        each.line->setTransformOrigin(QQuickItem::Left);
+        each.line->setPosition(from - QPointF(0, 0.5));
+        each.line->setRotation(-line.angle());
+        each.dot->setSize(QSizeF(5, 5));
+        each.dot->setPosition(to - QPointF(2.5, 2.5));
+    }
+    return height;
+}
+
+}  // namespace hermes::gym

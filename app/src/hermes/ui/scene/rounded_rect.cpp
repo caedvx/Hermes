@@ -10,8 +10,11 @@ namespace hermes::ui {
 
 RoundedRect::RoundedRect(QQuickItem* parent) : QQuickItem(parent) { setFlag(ItemHasContents); }
 
-void RoundedRect::setColor(const QColor& color) {
-    color_ = color;
+void RoundedRect::setColor(const QColor& color) { setGradient(color, color); }
+
+void RoundedRect::setGradient(const QColor& top, const QColor& bottom) {
+    color_ = top;
+    foot_ = bottom;
     update();
 }
 
@@ -43,6 +46,7 @@ QSGNode* RoundedRect::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     v.radius = static_cast<float>(radius_);
     v.borderWidth = static_cast<float>(borderWidth_);
     setPremultiplied(color_, v.fill);
+    setPremultiplied(foot_, v.foot);
     setPremultiplied(borderColor_, v.border);
     node->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
     return node;

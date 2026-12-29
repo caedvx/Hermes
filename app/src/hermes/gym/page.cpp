@@ -15,6 +15,7 @@ using namespace ui;
 namespace {
 constexpr double HEADER = 52;
 constexpr double TOP = 12;
+constexpr double END = 14;
 }  // namespace
 
 Page::Page(QQuickItem* parent) : QQuickItem(parent), view_(new ScrollView(this)) { view_->setGutter(touch::GUTTER); }
@@ -36,16 +37,25 @@ void Page::setAction(const QString& label) {
     action_->setLabel(label);
 }
 
+void Page::setNote(const QString& note) {
+    if (!note_) note_ = new Text(QString(), type::text(15), colors::Ink2, this);
+    if (note_->text() == note) return;
+    note_->setText(note);
+    placeHeader();
+}
+
 QQuickItem* Page::column() const { return view_->content(); }
 double Page::columnWidth() const { return std::max(0.0, width() - 2 * touch::GUTTER); }
+double Page::viewHeight() const { return std::max(0.0, footTop() - view_->y() - END); }
 
 void Page::setCovered(double height) {
     covered_ = height;
     // Nothing slides under what covers the foot.
     const double top = view_->y();
     view_->setSize(QSizeF(width(), std::max(0.0, footTop() - top)));
-    view_->setPadding(0, 16);
+    view_->setPadding(0, END);
     placeFoot();
+    relay();
 }
 
 void Page::setPinned(double height) { pinned_ = height; }
@@ -68,22 +78,32 @@ void Page::relay() {
     view_->setContentHeight(lay(columnWidth()));
 }
 
-void Page::geometryChange(const QRectF& next, const QRectF& previous) {
-    QQuickItem::geometryChange(next, previous);
-    const double top = back_ || action_ ? HEADER : TOP;
-    if (back_) {
-        chevron_->setPosition(QPointF(touch::GUTTER - 4, (HEADER - chevron_->height()) / 2));
-        const double room = width() - (action_ ? action_->implicitWidth() : 0) - 2 * touch::GUTTER - 20;
-        back_->setPosition(QPointF(touch::GUTTER + 4, 2));
-        back_->setSize(QSizeF(std::min(back_->implicitWidth(), room), touch::TARGET));
-    }
+void Page::placeHeader() {
+    double right = width() - touch::GUTTER;
     if (action_) {
         action_->setSize(QSizeF(action_->implicitWidth(), touch::TARGET));
-        action_->setPosition(QPointF(width() - touch::GUTTER - action_->width() + 12, 2));
+        action_->setPosition(QPointF(right + 12 - action_->width(), 2));
+        right -= action_->implicitWidth();
     }
-    view_->setPosition(QPointF(0, top + pinned_));
+    if (note_) {
+        // The name matters more than the note.
+        note_->setVisible(!back_ || back_->implicitWidth() + touch::GUTTER + 12 <= right - note_->implicitWidth());
+    }
+    if (note_ && note_->isVisible()) {
+        note_->setPosition(QPointF(right - note_->implicitWidth(), (HEADER - note_->implicitHeight()) / 2));
+        right -= note_->implicitWidth();
+    }
+    if (!back_) return;
+    chevron_->setPosition(QPointF(touch::GUTTER - 4, (HEADER - chevron_->height()) / 2));
+    back_->setPosition(QPointF(touch::GUTTER + 4, 2));
+    back_->setSize(QSizeF(std::min(back_->implicitWidth(), std::max(0.0, right - touch::GUTTER - 12)), touch::TARGET));
+}
+
+void Page::geometryChange(const QRectF& next, const QRectF& previous) {
+    QQuickItem::geometryChange(next, previous);
+    placeHeader();
+    view_->setPosition(QPointF(0, (back_ || action_ ? HEADER : TOP) + pinned_));
     setCovered(covered_);
-    relay();
 }
 
 namespace {

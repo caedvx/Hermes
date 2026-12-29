@@ -53,6 +53,10 @@ int RestTimer::seconds() const {
     return running() ? static_cast<int>(std::max<std::int64_t>(0, end_ - now_() + 999) / 1000) : length_;
 }
 
+double RestTimer::part() const {
+    return running() ? std::clamp(static_cast<double>(end_ - now_()) / (1000.0 * length_), 0.0, 1.0) : 0;
+}
+
 void RestTimer::setEnd(std::int64_t end) {
     end_ = end;
     over_ = false;

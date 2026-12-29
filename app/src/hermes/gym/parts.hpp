@@ -1,22 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "hermes/ui/scene/picture.hpp"
 #include "hermes/ui/scene/pressable.hpp"
 #include "hermes/ui/scene/rounded_rect.hpp"
 #include "hermes/ui/scene/text.hpp"
 
+#include <array>
 #include <vector>
 
 class QTimer;
 
 namespace hermes::gym {
 
-enum class Sign { Left, Right, Up, Down, Plus, Minus, Cross, Check };
+enum class Sign { Left, Right, Up, Down, Plus, Minus, Cross, Check, Grip, Sliders, Day, Lines, Route, Streets };
 
 /// A small line drawing, sharp at any size.
 class Glyph : public QQuickItem {
 public:
     Glyph(Sign sign, double side, const QColor& color, QQuickItem* parent);
+    void setColor(const QColor& color);
+
+private:
+    std::vector<ui::RoundedRect*> filled_;
+    std::vector<ui::RoundedRect*> ringed_;
 };
 
 /// A square key with a sign. A repeating one goes on for as long as it is held.
@@ -50,10 +57,23 @@ class Row : public ui::Pressable {
 public:
     Row(const QString& title, const QString& detail, const QString& right, QQuickItem* parent);
     void setHairline(bool shown);
-    void setChevron();
+    void setChevron() { setSign(Sign::Right); }
+    void setSign(Sign sign);
+    /// The right side matters as much as the name.
+    void setRightStrong();
+    /// The right side goes beside the quieter line, so the name has the whole width.
+    void setRightLow();
+    /// Raised while a finger carries it.
+    void setLifted(bool lifted);
     void setChecked(bool checked);
     /// Free space kept at the right for keys the caller puts there.
     void setInset(double left, double right);
+    void setTitle(const QString& title);
+    void setDetail(const QString& detail);
+    /// A picture at the left, as high as it is wide.
+    void setPicture(const QImage& image, double side);
+    /// A second, quieter line at the right.
+    void setRightDetail(const QString& detail);
     QString title() const { return title_->text(); }
 
 protected:
@@ -66,7 +86,12 @@ private:
     ui::Text* title_;
     ui::Text* detail_;
     ui::Text* right_;
+    ui::Text* below_ = nullptr;
+    ui::Picture* picture_ = nullptr;
+    ui::RoundedRect* frame_ = nullptr;
     Glyph* mark_ = nullptr;
+    bool lifted_ = false;
+    bool low_ = false;
     double insetLeft_ = 0;
     double insetRight_ = 0;
 };
@@ -80,6 +105,8 @@ public:
     bool on() const { return on_; }
     QString label() const { return label_->text(); }
     double textWidth() const { return label_->implicitWidth(); }
+    /// Without a rim of its own while it is off, for a chip in a row that has one.
+    void setQuiet();
 
 protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override;
@@ -88,6 +115,43 @@ private:
     ui::RoundedRect* ground_;
     ui::Text* label_;
     bool on_ = false;
+    bool quiet_ = false;
+};
+
+/// One choice of a few, side by side; more than fit slide under the finger.
+class Segments : public QQuickItem {
+    Q_OBJECT
+public:
+    Segments(const QStringList& labels, QQuickItem* parent);
+    void select(int index);
+    int selected() const { return selected_; }
+
+signals:
+    void chosen(int index);
+
+protected:
+    void geometryChange(const QRectF& next, const QRectF& previous) override;
+    bool childMouseEventFilter(QQuickItem* item, QEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseUngrabEvent() override;
+
+private:
+    void place();
+    void slideTo(double offset);
+
+    ui::RoundedRect* ground_;
+    QQuickItem* window_;
+    QQuickItem* strip_;
+    /// Over the left and right ends while more is hidden there.
+    std::array<ui::RoundedRect*, 2> fades_{};
+    std::vector<Chip*> chips_;
+    int selected_ = -1;
+    double offset_ = 0;
+    double most_ = 0;
+    double pressX_ = 0;
+    double pressOffset_ = 0;
+    bool sliding_ = false;
 };
 
 /// Lines the chips up in rows as wide as `width`; returns the height they take.

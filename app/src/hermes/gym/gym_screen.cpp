@@ -5,7 +5,11 @@
 #include "hermes/gym/coach_page.hpp"
 #include "hermes/gym/exercise_page.hpp"
 #include "hermes/gym/format.hpp"
+#include "hermes/gym/home_page.hpp"
 #include "hermes/gym/list_pages.hpp"
+#include "hermes/gym/settings_page.hpp"
+#include "hermes/gym/summary_page.hpp"
+#include "hermes/gym/workout_page.hpp"
 #include "hermes/gym/parts.hpp"
 #include "hermes/rest_timer.hpp"
 #include "hermes/ui/anim/tween.hpp"
@@ -37,7 +41,7 @@ public:
           more_(new Button(QStringLiteral("+15"), Button::Kind::Plain, this)),
           skip_(new Button(QStringLiteral("Skip"), Button::Kind::Neutral, this)) {
         ground_->setColor(QColor(0x1A, 0x1D, 0x1F));
-        ground_->setRadius(22);
+        ground_->setRadius(16);
         ground_->setBorder(colors::Edge, 1);
         connect(less_, &Pressable::clicked, this, [this] { rest_.adjust(-RestTimer::STEP); });
         connect(more_, &Pressable::clicked, this, [this] { rest_.adjust(RestTimer::STEP); });
@@ -125,14 +129,42 @@ void GymScreen::show(Page* page, int depth) {
 }
 
 void GymScreen::showHome() {
-    auto* page = new HomePage(store_, day_, account_.premium(), this);
+    auto* page = new HomePage(store_, day_, chosen_, this);
+    connect(page, &HomePage::chose, this, [this](qint64 id) { chosen_ = id; });
     connect(page, &HomePage::openWorkout, this, [this](qint64 id) { showWorkout(id); });
+    connect(page, &HomePage::openExercise, this, [this](qint64 id, qint64 exercise) { showExercise(id, exercise); });
+    connect(page, &HomePage::openSummary, this, [this](qint64 id) { showSummary(id); });
+    connect(page, &HomePage::addExercises, this, [this](qint64 id) { showLibrary(id, false); });
+    connect(page, &HomePage::openSettings, this, [this] { showSettings(); });
     connect(page, &HomePage::newWorkout, this, [this] {
         showEdit(store_.addWorkout(QStringLiteral("New workout")));
         if (auto* edit = qobject_cast<EditPage*>(page_)) edit->nameField()->focusField();
     });
-    connect(page, &HomePage::ask, this, [this] { showHelp(); });
     show(page, 0);
+}
+
+void GymScreen::showSettings() {
+    auto* page = new SettingsPage(store_, rest_, account_.premium() ? QStringLiteral("Active") : QStringLiteral("Off"), this);
+    connect(page, &Page::back, this, [this] { showHome(); });
+    page->setNotice(notice_);
+    connect(page, &SettingsPage::backUp, this, &GymScreen::backUp);
+    connect(page, &SettingsPage::restore, this, &GymScreen::restore);
+    connect(page, &SettingsPage::openAccount, this, [this] { showAccount(); });
+    connect(page, &SettingsPage::openWorkout, this, [this](qint64 id) { showWorkout(id); });
+    show(page, 1);
+}
+
+void GymScreen::setNotice(const QString& text) {
+    notice_ = text;
+    if (auto* page = qobject_cast<SettingsPage*>(page_)) page->setNotice(text);
+}
+
+void GymScreen::showSummary(std::int64_t id) {
+    const auto workout = find(id);
+    if (!workout) return showHome();
+    auto* page = new SummaryPage(store_, day_, QStringLiteral("%1 done").arg(workout->name), store_.exercises(id), QString(), this);
+    connect(page, &Page::back, this, [this] { showHome(); });
+    show(page, 3);
 }
 
 void GymScreen::showCoach() {
@@ -155,9 +187,15 @@ void GymScreen::showAccount() {
 void GymScreen::showWorkout(std::int64_t id) {
     const auto workout = find(id);
     if (!workout) return showHome();
-    auto* page = new WorkoutPage(store_, day_, *workout, this);
+    chosen_ = id;
+    auto* page = new WorkoutPage(store_, day_, *workout, account_.premium(), this);
     connect(page, &Page::back, this, [this] { showHome(); });
     connect(page, &Page::action, this, [this, id] { showEdit(id); });
+    connect(page, &WorkoutPage::ask, this, [this] { showHelp(); });
+    connect(page, &WorkoutPage::finished, this, [this, id] {
+        rest_.stop();
+        showSummary(id);
+    });
     connect(page, &WorkoutPage::addExercises, this, [this, id] { showLibrary(id, false); });
     connect(page, &WorkoutPage::openExercise, this, [this, id](qint64 exercise) { showExercise(id, exercise); });
     show(page, 1);
@@ -166,12 +204,14 @@ void GymScreen::showWorkout(std::int64_t id) {
 void GymScreen::showExercise(std::int64_t id, std::int64_t exercise) {
     const auto workout = find(id);
     if (!workout) return showHome();
+    if (rest_.over()) rest_.stop();
+    chosen_ = id;
     auto* page = new ExercisePage(store_, rest_, day_, *workout, exercise, this);
     connect(page, &Page::back, this, [this, id] { showWorkout(id); });
     connect(page, &ExercisePage::openExercise, this, [this, id](qint64 other) { showExercise(id, other); });
     connect(page, &ExercisePage::workoutDone, this, [this, id] {
         rest_.stop();
-        showWorkout(id);
+        showSummary(id);
     });
     show(page, 2);
 }
@@ -207,6 +247,7 @@ void GymScreen::goBack() {
 void GymScreen::setDay(const QString& day) {
     if (day_ == day) return;
     day_ = day;
+    chosen_ = 0;
     showHome();
 }
 
@@ -222,7 +263,10 @@ void GymScreen::geometryChange(const QRectF& next, const QRectF& previous) {
 }
 
 void GymScreen::place() {
-    const bool shown = bar_->wanted() && !typing_;
+    const bool training = qobject_cast<ExercisePage*>(page_) || qobject_cast<SummaryPage*>(page_);
+    if (std::exchange(immersed_, training) != training) emit immersed(training);
+    // The exercise shows its rest itself.
+    const bool shown = bar_->wanted() && !typing_ && !training;
     bar_->setVisible(shown);
     bar_->setPosition(QPointF(touch::GUTTER, height() - BAR - 10));
     bar_->setSize(QSizeF(std::max(0.0, width() - 2 * touch::GUTTER), BAR));

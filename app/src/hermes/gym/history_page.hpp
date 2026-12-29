@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "hermes/gym/figure.hpp"
 #include "hermes/gym/page.hpp"
 
 #include <vector>
@@ -9,38 +10,64 @@ namespace hermes {
 class GymStore;
 }
 
+namespace hermes::ui {
+class RoundedRect;
+class Tween;
+}  // namespace hermes::ui
+
 namespace hermes::gym {
 
-/// Every gym day, newest first, with the backup under the title.
+class Row;
+
+/// The last weeks as bars and every gym day, newest first.
 class HistoryPage : public Page {
     Q_OBJECT
 public:
-    explicit HistoryPage(GymStore& store, QQuickItem* parent = nullptr);
-    void setNotice(const QString& text);
-    void rebuild();
+    HistoryPage(const GymStore& store, QQuickItem* parent);
 
 signals:
-    void backUp();
-    void restore();
+    void openDay(const QString& day);
 
 protected:
     double lay(double width) override;
+
+private:
+    struct Week {
+        ui::RoundedRect* bar;
+        ui::Text* count;
+        ui::Text* label;
+        int sets;
+    };
+    ui::Text* title_;
+    ui::Text* total_;
+    ui::Text* empty_ = nullptr;
+    std::vector<Week> weeks_;
+    std::vector<Row*> rows_;
+};
+
+/// The history and the day opened from it.
+class HistoryScreen : public QQuickItem {
+    Q_OBJECT
+public:
+    explicit HistoryScreen(const GymStore& store, QQuickItem* parent = nullptr);
+    Page* page() const { return page_; }
+    void rebuild();
+    void showDay(const QString& day);
+    bool canGoBack() const { return inDay_; }
+    void goBack() { rebuild(); }
+
+protected:
+    void geometryChange(const QRectF& next, const QRectF& previous) override;
     void itemChange(ItemChange change, const ItemChangeData& data) override;
 
 private:
-    struct Line {
-        ui::Text* left;
-        ui::Text* right;
-        double before;
-    };
+    void show(Page* page, bool day);
 
-    GymStore& store_;
-    ui::Text* title_ = nullptr;
-    ui::Button* save_ = nullptr;
-    ui::Button* restore_ = nullptr;
-    ui::Text* notice_ = nullptr;
-    QString said_;
-    std::vector<Line> lines_;
+    const GymStore& store_;
+    Page* page_ = nullptr;
+    bool inDay_ = false;
+    ui::Tween* enter_;
+    double from_ = 0;
 };
 
 }  // namespace hermes::gym

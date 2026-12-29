@@ -13,6 +13,7 @@ layout(std140, binding = 0) uniform buf {
     float blur;
     vec4 fill;
     vec4 border;
+    vec4 foot;
 };
 
 void main() {

@@ -249,6 +249,16 @@ TEST_CASE("sets are counted for the muscles they train") {
     CHECK(store.muscleSets("2026-12-20").at(Muscle::Abs) == 3);
 }
 
+TEST_CASE("every exercise knows its main muscles") {
+    QTemporaryDir dir;
+    GymStore store(dir.filePath("gym.db"));
+    const std::int64_t own = store.addExercise(1, "Rope climb");
+    CHECK(store.muscles(own).empty());
+    store.setMuscles(own, {Muscle::Lats, Muscle::Forearms});
+    CHECK(store.muscles(own) == std::vector<Muscle>{Muscle::Lats, Muscle::Forearms});
+    CHECK(store.muscles(store.addExercise(1, "Cable Crunch")) == std::vector<Muscle>{Muscle::Abs});
+}
+
 TEST_CASE("the first set's time starts the session and correcting a set does not move it") {
     QTemporaryDir dir;
     GymStore store(dir.filePath("gym.db"));

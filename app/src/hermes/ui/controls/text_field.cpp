@@ -58,6 +58,14 @@ void TextField::setBig(double px) {
     ground_->setVisible(focused());
     input_->setFont(type::text(px, QFont::Bold));
 }
+void TextField::setHero(double px) {
+    heading_ = true;
+    ground_->setX(-HEADING_INSET);
+    ground_->setSize(size() + QSizeF(2 * HEADING_INSET, 0));
+    ground_->setRadius(16);
+    input_->setHAlign(QQuickTextInput::AlignLeft);
+    setBig(px);
+}
 void TextField::setSearch(const QString& hint) {
     input_->setHAlign(QQuickTextInput::AlignLeft);
     input_->setFont(type::text(17));

@@ -5,6 +5,7 @@
 
 #include <QFontMetricsF>
 #include <QTextLayout>
+#include <QMouseEvent>
 #include <QTimer>
 
 #include <algorithm>
@@ -15,7 +16,8 @@ namespace hermes::gym {
 using namespace ui;
 
 namespace {
-constexpr double STROKE = 2.2;
+constexpr double STROKE = 2;
+constexpr double THIN = 1.8;
 constexpr int HOLD_FIRST = 380;
 constexpr int HOLD_NEXT = 80;
 }  // namespace
@@ -31,6 +33,16 @@ Glyph::Glyph(Sign sign, double side, const QColor& color, QQuickItem* parent) : 
         rect->setPosition(QPointF(x * side - rect->width() / 2, y * side - STROKE / 2));
         rect->setTransformOrigin(QQuickItem::Center);
         rect->setRotation(angle);
+        filled_.push_back(rect);
+    };
+    const auto ring = [&](double x, double y, double wide, double high, double radius) {
+        auto* rect = new RoundedRect(this);
+        rect->setBorder(color, THIN);
+        rect->setColor(QColor(Qt::transparent));
+        rect->setRadius(radius * side);
+        rect->setSize(QSizeF(wide * side, high * side));
+        rect->setPosition(QPointF((x - wide / 2) * side, (y - high / 2) * side));
+        ringed_.push_back(rect);
     };
     constexpr double ARM = 0.5;
     constexpr double OFF = 0.155;
@@ -43,7 +55,21 @@ Glyph::Glyph(Sign sign, double side, const QColor& color, QQuickItem* parent) : 
         case Sign::Minus: bar(0.5, 0.5, 0.8, 0); break;
         case Sign::Cross: bar(0.5, 0.5, 0.9, 45); bar(0.5, 0.5, 0.9, -45); break;
         case Sign::Check: bar(0.27, 0.62, 0.38, 45); bar(0.62, 0.48, 0.72, -50); break;
+        case Sign::Grip: bar(0.5, 0.37, 0.8, 0); bar(0.5, 0.63, 0.8, 0); break;
+        case Sign::Sliders:
+            bar(0.29, 0.3, 0.42, 0); ring(0.65, 0.3, 0.28, 0.28, 0.14); bar(0.89, 0.3, 0.16, 0);
+            bar(0.11, 0.72, 0.16, 0); ring(0.35, 0.72, 0.28, 0.28, 0.14); bar(0.71, 0.72, 0.42, 0);
+            break;
+        case Sign::Day: ring(0.5, 0.54, 0.78, 0.74, 0.16); bar(0.5, 0.4, 0.72, 0); bar(0.32, 0.14, 0.2, 90); bar(0.68, 0.14, 0.2, 90); break;
+        case Sign::Lines: bar(0.5, 0.24, 0.76, 0); bar(0.5, 0.5, 0.76, 0); bar(0.34, 0.76, 0.44, 0); break;
+        case Sign::Route: ring(0.22, 0.78, 0.3, 0.3, 0.15); ring(0.78, 0.22, 0.3, 0.3, 0.15); bar(0.5, 0.5, 0.5, -45); break;
+        case Sign::Streets: ring(0.5, 0.5, 0.82, 0.82, 0.16); bar(0.5, 0.5, 0.78, 90); bar(0.29, 0.42, 0.36, 0); bar(0.71, 0.64, 0.36, 0); break;
     }
+}
+
+void Glyph::setColor(const QColor& color) {
+    for (RoundedRect* rect : filled_) rect->setColor(color);
+    for (RoundedRect* rect : ringed_) rect->setBorder(color, THIN);
 }
 
 Key::Key(Sign sign, bool repeats, QQuickItem* parent)
@@ -108,15 +134,61 @@ Row::Row(const QString& title, const QString& detail, const QString& right, QQui
     line_->setColor(colors::Line);
     detail_->setVisible(!detail.isEmpty());
     connect(this, &Pressable::pressedChanged, this,
-            [this](bool pressed) { ground_->setColor(pressed ? colors::white(0.06) : QColor(Qt::transparent)); });
+            [this](bool pressed) { if (!lifted_) ground_->setColor(pressed ? colors::white(0.06) : QColor(Qt::transparent)); });
+}
+
+void Row::setTitle(const QString& title) {
+    title_->setText(title);
+    place();
+}
+
+void Row::setDetail(const QString& detail) {
+    detail_->setText(detail);
+    detail_->setVisible(!detail.isEmpty());
+    place();
+}
+
+void Row::setPicture(const QImage& image, double side) {
+    if (!picture_) {
+        picture_ = new Picture(this);
+        frame_ = new RoundedRect(this);
+        frame_->setBorder(colors::Edge, 1);
+        frame_->setRadius(12);
+    }
+    picture_->setImage(image);
+    picture_->setSize(QSizeF(side, side));
+    frame_->setSize(QSizeF(side, side));
+    place();
+}
+
+void Row::setRightDetail(const QString& detail) {
+    below_ = new Text(detail, type::text(14), colors::Ink3, this);
+    place();
 }
 
 void Row::setHairline(bool shown) { line_->setVisible(shown); }
 
-void Row::setChevron() {
+void Row::setSign(Sign sign) {
     delete mark_;
-    mark_ = new Glyph(Sign::Right, 14, colors::Ink3, this);
+    mark_ = new Glyph(sign, sign == Sign::Right ? 14 : 18, sign == Sign::Right ? colors::Ink3 : colors::Ink2, this);
     place();
+}
+
+void Row::setRightStrong() {
+    right_->setFont(type::text(15, QFont::DemiBold));
+    right_->setColor(colors::Ink);
+}
+
+void Row::setRightLow() {
+    low_ = true;
+    place();
+}
+
+void Row::setLifted(bool lifted) {
+    lifted_ = lifted;
+    ground_->setColor(lifted ? QColor(0x22, 0x26, 0x29) : QColor(Qt::transparent));
+    ground_->setBorder(lifted ? colors::Edge : QColor(Qt::transparent), 1);
+    line_->setOpacity(lifted ? 0 : 1);
 }
 
 void Row::setChecked(bool checked) {
@@ -138,8 +210,10 @@ void Row::geometryChange(const QRectF& next, const QRectF& previous) {
 }
 
 void Row::place() {
-    ground_->setPosition(QPointF(insetLeft_ / 2, 2));
-    ground_->setSize(QSizeF(std::max(0.0, width() - insetLeft_), std::max(0.0, height() - 4)));
+    // A row without an inset of its own still gets a ground wider than its words.
+    const double out = insetLeft_ > 0 ? -insetLeft_ / 2 : 10;
+    ground_->setPosition(QPointF(-out, 2));
+    ground_->setSize(QSizeF(std::max(0.0, width() + 2 * out), std::max(0.0, height() - 4)));
     line_->setPosition(QPointF(insetLeft_, height() - 1));
     line_->setSize(QSizeF(std::max(0.0, width() - 2 * insetLeft_), 1));
     double edge = width() - insetLeft_ - insetRight_;
@@ -148,14 +222,24 @@ void Row::place() {
         mark_->setPosition(QPointF(edge, (height() - mark_->height()) / 2));
         edge -= 10;
     }
-    right_->setPosition(QPointF(edge - right_->implicitWidth(), (height() - right_->implicitHeight()) / 2));
-    if (!right_->text().isEmpty()) edge -= right_->implicitWidth() + 12;
-    const double wide = std::max(1.0, edge - insetLeft_);
+    double left = insetLeft_;
+    const double edgeBefore = edge;
+    if (picture_) {
+        picture_->setPosition(QPointF(left, (height() - picture_->height()) / 2));
+        frame_->setPosition(picture_->position());
+        left += picture_->width() + 14;
+    }
+    const double both = right_->implicitHeight() + (below_ ? below_->implicitHeight() + 1 : 0);
+    right_->setPosition(QPointF(edge - right_->implicitWidth(), (height() - both) / 2));
+    if (below_) below_->setPosition(QPointF(edge - below_->implicitWidth(), right_->y() + right_->implicitHeight() + 1));
+    if (!right_->text().isEmpty()) edge -= std::max(right_->implicitWidth(), below_ ? below_->implicitWidth() : 0) + 12;
+    const double wide = std::max(1.0, edge - left);
     const double tall = title_->implicitHeight() + (detail_->isVisible() ? detail_->implicitHeight() + 1 : 0);
-    title_->setPosition(QPointF(insetLeft_, (height() - tall) / 2));
-    title_->setWidth(wide);
-    detail_->setPosition(QPointF(insetLeft_, title_->y() + title_->implicitHeight() + 1));
+    title_->setPosition(QPointF(left, (height() - tall) / 2));
+    title_->setWidth(low_ ? edgeBefore - left : wide);
+    detail_->setPosition(QPointF(left, title_->y() + title_->implicitHeight() + 1));
     detail_->setWidth(wide);
+    if (low_) right_->setY(detail_->y() + (detail_->implicitHeight() - right_->implicitHeight()) / 2);
 }
 
 Chip::Chip(const QString& label, QQuickItem* parent)
@@ -167,10 +251,15 @@ Chip::Chip(const QString& label, QQuickItem* parent)
     setOn(false);
 }
 
+void Chip::setQuiet() {
+    quiet_ = true;
+    setOn(on_);
+}
+
 void Chip::setOn(bool on) {
     on_ = on;
     ground_->setColor(on ? colors::Raised : QColor(Qt::transparent));
-    ground_->setBorder(on ? colors::white(0.22) : colors::Line, 1);
+    ground_->setBorder(!on && quiet_ ? QColor(Qt::transparent) : colors::Edge, 1);
     label_->setColor(on ? colors::Ink : colors::Ink3);
 }
 
@@ -178,6 +267,111 @@ void Chip::geometryChange(const QRectF& next, const QRectF& previous) {
     Pressable::geometryChange(next, previous);
     ground_->setSize(next.size());
     label_->setPosition(QPointF((next.width() - label_->implicitWidth()) / 2, (next.height() - label_->implicitHeight()) / 2));
+}
+
+Segments::Segments(const QStringList& labels, QQuickItem* parent)
+    : QQuickItem(parent), ground_(new RoundedRect(this)), window_(new QQuickItem(this)), strip_(new QQuickItem(window_)) {
+    ground_->setColor(colors::Ground);
+    ground_->setBorder(colors::Line, 1);
+    ground_->setRadius(14);
+    window_->setClip(true);
+    for (RoundedRect*& fade : fades_) {
+        // A gradient runs downwards, so these lie on their side.
+        fade = new RoundedRect(window_);
+        fade->setZ(1);
+        fade->setGradient(QColor(colors::Ground.red(), colors::Ground.green(), colors::Ground.blue(), 0), colors::Ground);
+        fade->setTransformOrigin(QQuickItem::TopLeft);
+    }
+    fades_[0]->setRotation(90);
+    fades_[1]->setRotation(-90);
+    setAcceptedMouseButtons(Qt::LeftButton);
+    setFiltersChildMouseEvents(true);
+    for (const QString& label : labels) {
+        auto* chip = new Chip(label, strip_);
+        chip->setQuiet();
+        connect(chip, &Pressable::clicked, this, [this, index = static_cast<int>(chips_.size())] {
+            select(index);
+            emit chosen(index);
+        });
+        chips_.push_back(chip);
+    }
+}
+
+void Segments::select(int index) {
+    selected_ = index;
+    for (std::size_t i = 0; i < chips_.size(); ++i) chips_[i]->setOn(static_cast<int>(i) == index);
+    place();
+    if (index < 0 || index >= std::ssize(chips_)) return;
+    const Chip* chip = chips_[static_cast<std::size_t>(index)];
+    // The chosen one is always whole on screen, with a bit of its neighbour.
+    if (chip->x() - 24 < offset_) slideTo(chip->x() - 24);
+    if (chip->x() + chip->width() + 24 > offset_ + window_->width()) slideTo(chip->x() + chip->width() + 24 - window_->width());
+}
+
+void Segments::geometryChange(const QRectF& next, const QRectF& previous) {
+    QQuickItem::geometryChange(next, previous);
+    ground_->setSize(next.size());
+    window_->setPosition(QPointF(3, 3));
+    window_->setSize(QSizeF(std::max(0.0, next.width() - 6), std::max(0.0, next.height() - 6)));
+    select(selected_);
+}
+
+void Segments::place() {
+    if (chips_.empty()) return;
+    constexpr double PAD = 28;
+    const double even = window_->width() / static_cast<double>(chips_.size());
+    double needed = 0;
+    double widest = 0;
+    for (const Chip* chip : chips_) {
+        needed += chip->textWidth() + PAD;
+        widest = std::max(widest, chip->textWidth() + PAD);
+    }
+    const double spare = std::max(0.0, window_->width() - needed) / static_cast<double>(chips_.size());
+    double x = 0;
+    for (Chip* chip : chips_) {
+        chip->setPosition(QPointF(x, 0));
+        chip->setSize(QSizeF(widest <= even ? even : chip->textWidth() + PAD + spare, window_->height()));
+        x += chip->width();
+    }
+    most_ = std::max(0.0, x - window_->width());
+    slideTo(offset_);
+}
+
+void Segments::slideTo(double offset) {
+    offset_ = std::clamp(offset, 0.0, most_);
+    strip_->setX(-offset_);
+    constexpr double FADE = 34;
+    for (RoundedRect* fade : fades_) fade->setSize(QSizeF(window_->height(), FADE));
+    fades_[0]->setPosition(QPointF(FADE, 0));
+    fades_[1]->setPosition(QPointF(window_->width() - FADE, window_->height()));
+    fades_[0]->setVisible(offset_ > 1);
+    fades_[1]->setVisible(offset_ < most_ - 1);
+}
+
+bool Segments::childMouseEventFilter(QQuickItem*, QEvent* event) {
+    auto* mouse = static_cast<QMouseEvent*>(event);
+    if (event->type() == QEvent::MouseButtonPress) {
+        pressX_ = mouse->scenePosition().x();
+        pressOffset_ = offset_;
+        sliding_ = false;
+    } else if (event->type() == QEvent::MouseMove && most_ > 0 && !sliding_ && std::abs(mouse->scenePosition().x() - pressX_) > 10) {
+        sliding_ = true;
+        grabMouse();
+        setKeepMouseGrab(true);
+        return true;
+    }
+    return false;
+}
+
+void Segments::mouseMoveEvent(QMouseEvent* event) {
+    if (sliding_) slideTo(pressOffset_ - (event->scenePosition().x() - pressX_));
+}
+
+void Segments::mouseReleaseEvent(QMouseEvent*) { mouseUngrabEvent(); }
+
+void Segments::mouseUngrabEvent() {
+    sliding_ = false;
+    setKeepMouseGrab(false);
 }
 
 double flow(const std::vector<Chip*>& chips, double y, double width) {

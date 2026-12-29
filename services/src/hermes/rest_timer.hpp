@@ -28,6 +28,10 @@ public:
     bool over() const { return over_; }
     /// Left while running, else the length of the next rest.
     int seconds() const;
+    /// Seconds of every rest.
+    int length() const { return length_; }
+    /// How much of the rest is left, from 1 down to 0.
+    double part() const;
     std::int64_t endMs() const { return end_; }
 
 signals:

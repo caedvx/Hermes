@@ -15,7 +15,7 @@ Button::Button(const QString& label, Kind kind, QQuickItem* parent)
       ground_(new RoundedRect(this)),
       label_(new Text(label, type::text(kind == Kind::Plain ? 15 : 17, QFont::DemiBold),
                       kind == Kind::Primary ? colors::Ground : kind == Kind::Plain ? colors::Ink2 : colors::Ink, this)) {
-    ground_->setRadius(14);
+    ground_->setRadius(16);
     if (kind == Kind::Neutral) ground_->setBorder(colors::Edge, 1);
     connect(this, &Pressable::pressedChanged, this, &Button::restyle);
     restyle();
@@ -32,8 +32,9 @@ QString Button::label() const { return label_->text(); }
 
 void Button::restyle() {
     if (kind_ == Kind::Plain) return ground_->setColor(pressed() ? colors::white(0.08) : QColor(Qt::transparent));
-    const QColor rest = kind_ == Kind::Primary ? colors::Ink : colors::Raised;
-    ground_->setColor(pressed() ? (kind_ == Kind::Primary ? rest.darker(118) : rest.lighter(130)) : rest);
+    if (kind_ == Kind::Neutral) return ground_->setColor(pressed() ? colors::Raised.lighter(130) : colors::Raised);
+    const int dim = pressed() ? 118 : 100;
+    ground_->setGradient(QColor(0xFB, 0xFB, 0xFB).darker(dim), QColor(0xE4, 0xE6, 0xE6).darker(dim));
 }
 
 void Button::geometryChange(const QRectF& next, const QRectF& previous) {

@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "hermes/gym/parts.hpp"
+
 #include <QQuickWindow>
 
 #include <optional>
 #include <vector>
-
-namespace hermes {
-class Recorder;
-}
 
 namespace hermes::ui {
 class RoundedRect;
@@ -25,16 +23,17 @@ double keyboardEdge(double height, double safeBottom, const QRectF& keyboard);
 /// Where the keyboard starts, in window coordinates; nothing while it is hidden.
 std::optional<double> keyboardTop(const QQuickWindow& window);
 
-/// One page at a time above a row of tabs, inside the phone's safe area. The Record tab is always there.
+/// One page at a time above a row of tabs, inside the phone's safe area. The tabs keep the order they were added in.
 class ProofWindow : public QQuickWindow {
     Q_OBJECT
 public:
-    explicit ProofWindow(Recorder& recorder);
-    void addTab(const QString& name, QQuickItem* page);
+    ProofWindow();
+    void addTab(const QString& name, gym::Sign sign, QQuickItem* page);
+    /// The tabs step aside for a page that wants the whole window.
+    void setImmersed(bool on);
     void show(int tab);
 
 signals:
-    void openSettings();
     /// After every layout, once the pages have their new size; in window coordinates.
     void laidOut(std::optional<double> keyboardTop);
 
@@ -51,6 +50,7 @@ private:
     std::vector<Tab> tabs_;
     ui::RoundedRect* line_;
     int shown_ = 0;
+    bool immersed_ = false;
 };
 
 }  // namespace hermes::proof

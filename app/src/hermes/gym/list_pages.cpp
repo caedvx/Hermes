@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "hermes/gym/list_pages.hpp"
 
-#include "hermes/gym/body_map.hpp"
 #include "hermes/gym/format.hpp"
 #include "hermes/gym/parts.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/controls/text_field.hpp"
 #include "hermes/ui/theme/theme.hpp"
-
-#include <QDate>
 
 #include <algorithm>
 
@@ -19,208 +16,13 @@ using namespace ui;
 namespace {
 
 constexpr Qt::InputMethodHints WORDS = Qt::ImhNoPredictiveText | Qt::ImhNoTextHandles | Qt::ImhNoEditMenu;
-constexpr double ROW = 64;
-constexpr double INSET = 16;
 constexpr double TIGHT = 40;
-
-RoundedRect* makePanel(QQuickItem* parent) {
-    auto* panel = new RoundedRect(parent);
-    panel->setColor(colors::Panel);
-    panel->setRadius(18);
-    panel->setBorder(colors::Line, 1);
-    return panel;
-}
+constexpr double COUNT = 22;
+constexpr int MOST_SETS = 12;
 
 QString text(std::string_view view) { return QString::fromUtf8(view.data(), static_cast<qsizetype>(view.size())); }
 
-QString sizeText(std::size_t exercises, int sets) {
-    if (exercises == 0) return QStringLiteral("No exercises yet");
-    return (exercises == 1 ? QStringLiteral("1 exercise, %2 sets") : QStringLiteral("%1 exercises, %2 sets").arg(exercises)).replace(QStringLiteral("%2"), QString::number(sets));
-}
-
-double stack(const std::vector<Row*>& rows, RoundedRect* panel, double y, double width, double height) {
-    panel->setVisible(!rows.empty());
-    panel->setPosition(QPointF(0, y));
-    panel->setSize(QSizeF(width, height * static_cast<double>(rows.size())));
-    double at = 0;
-    for (Row* row : rows) {
-        row->setInset(INSET, 0);
-        row->setPosition(QPointF(0, at));
-        row->setSize(QSizeF(width, height));
-        row->setHairline(row != rows.back());
-        at += height;
-    }
-    return y + at;
-}
-
 }  // namespace
-
-// ---------------------------------------------------------------- home
-
-HomePage::HomePage(GymStore& store, const QString& day, bool premium, QQuickItem* parent)
-    : Page(parent), store_(store), day_(day) {
-    QQuickItem* in = column();
-    title_ = new Text(QStringLiteral("Gym"), type::text(30, QFont::Bold), colors::Ink, in);
-    card_ = makePanel(in);
-    cardTitle_ = new Text(QStringLiteral("Sets"), type::text(17, QFont::DemiBold), colors::Ink, card_);
-    today_ = new Chip(QStringLiteral("Today"), card_);
-    week_ = new Chip(QStringLiteral("7 days"), card_);
-    body_ = new BodyMap(card_);
-    connect(today_, &Pressable::clicked, this, [this] { setWeek(false); });
-    connect(week_, &Pressable::clicked, this, [this] { setWeek(true); });
-
-    list_ = makePanel(in);
-    for (const GymWorkout& each : store_.workouts()) {
-        const std::vector<GymExercise> exercises = store_.exercises(each.id);
-        int sets = 0;
-        for (const GymExercise& exercise : exercises) sets += exercise.sets;
-        const QString last = store_.lastDay(each.id);
-        auto* row = new Row(each.name, sizeText(exercises.size(), sets),
-                            last.isEmpty() ? QString() : dayText(last, day_), list_);
-        row->setChevron();
-        connect(row, &Pressable::clicked, this, [this, id = each.id] { emit openWorkout(id); });
-        rows_.push_back(row);
-    }
-    new_ = new Button(QStringLiteral("New workout"), Button::Kind::Plain, in);
-    connect(new_, &Pressable::clicked, this, &HomePage::newWorkout);
-    helpPanel_ = makePanel(in);
-    help_ = new Row(QStringLiteral("Ask for help"), QStringLiteral("Plan or change a workout"),
-                    premium ? QString() : QStringLiteral("Premium"), helpPanel_);
-    help_->setChevron();
-    connect(help_, &Pressable::clicked, this, &HomePage::ask);
-    for (const GymWorkout& gone : store_.removedWorkouts()) {
-        auto* button = new Button(QStringLiteral("Bring back %1").arg(gone.name), Button::Kind::Plain, in);
-        connect(button, &Pressable::clicked, this, [this, id = gone.id] {
-            store_.restoreWorkout(id);
-            emit openWorkout(id);
-        });
-        removed_.push_back(button);
-    }
-    setWeek(store_.muscleSets(day_).empty());
-}
-
-void HomePage::setWeek(bool week) {
-    today_->setOn(!week);
-    week_->setOn(week);
-    const QString from = week ? QDate::fromString(day_, Qt::ISODate).addDays(-6).toString(Qt::ISODate) : day_;
-    const std::map<Muscle, double> sets = store_.muscleSets(from);
-    body_->setSets(sets);
-    for (const std::vector<Text*>* column : {&muscles_, &counts_})
-        for (Text* old : *column) old->deleteLater(), old->setVisible(false);
-    muscles_.clear();
-    counts_.clear();
-    std::vector<std::pair<Muscle, double>> most(sets.begin(), sets.end());
-    std::ranges::stable_sort(most, std::ranges::greater{}, &std::pair<Muscle, double>::second);
-    if (most.size() > 6) most.resize(6);
-    for (const auto& [muscle, count] : most) {
-        muscles_.push_back(new Text(text(nameOf(muscle)), type::text(14), colors::Ink2, card_));
-        counts_.push_back(new Text(QString::number(count), type::text(14, QFont::DemiBold), colors::Ink, card_));
-    }
-    if (most.empty())
-        muscles_.push_back(new Text(week ? QStringLiteral("Nothing yet") : QStringLiteral("Nothing today"), type::text(15),
-                                    colors::Ink3, card_));
-    relay();
-}
-
-double HomePage::lay(double width) {
-    double y = title_->implicitHeight() + 14;
-    new_->setSize(QSizeF(new_->implicitWidth(), touch::TARGET));
-    new_->setPosition(QPointF(width + 12 - new_->width(), (title_->implicitHeight() - touch::TARGET) / 2));
-    constexpr double FIGURES = 178;
-    card_->setPosition(QPointF(0, y));
-    card_->setSize(QSizeF(width, 60 + FIGURES + INSET));
-    week_->setPosition(QPointF(width - INSET - week_->width(), 10));
-    today_->setPosition(QPointF(week_->x() - 6 - today_->width(), 10));
-    cardTitle_->setPosition(QPointF(INSET, 10 + (40 - cardTitle_->implicitHeight()) / 2));
-    const double figures = std::min(FIGURES * 204 / 212, width * 0.52);
-    body_->setPosition(QPointF(INSET - 4, 60));
-    body_->setSize(QSizeF(figures, FIGURES));
-    const double left = body_->x() + figures + 10;
-    double at = 60 + (FIGURES - 28 * static_cast<double>(muscles_.size())) / 2 + 3;
-    for (std::size_t i = 0; i < muscles_.size(); ++i, at += 28) {
-        muscles_[i]->setPosition(QPointF(left, at));
-        muscles_[i]->setWidth(std::max(1.0, width - INSET - left - (i < counts_.size() ? counts_[i]->implicitWidth() + 6 : 0)));
-        if (i < counts_.size()) counts_[i]->setPosition(QPointF(width - INSET - counts_[i]->implicitWidth(), at));
-    }
-    y += card_->height() + 14;
-    y = stack(rows_, list_, y, width, 72) + (rows_.empty() ? 0 : 14);
-    y = stack({help_}, helpPanel_, y, width, 72) + 8;
-    for (Button* button : removed_) {
-        button->setPosition(QPointF((width - button->implicitWidth()) / 2, y));
-        button->setSize(QSizeF(button->implicitWidth(), touch::TARGET));
-        y += touch::TARGET;
-    }
-    return y;
-}
-
-// ---------------------------------------------------------------- workout
-
-WorkoutPage::WorkoutPage(GymStore& store, const QString& day, const GymWorkout& workout, QQuickItem* parent) : Page(parent) {
-    setBack(QStringLiteral("Gym"));
-    setAction(QStringLiteral("Edit"));
-    QQuickItem* in = column();
-    title_ = new Text(workout.name, type::text(30, QFont::Bold), colors::Ink, in);
-    detail_ = new Text(QString(), type::text(15), colors::Ink3, in);
-    list_ = makePanel(in);
-    int done = 0;
-    int planned = 0;
-    std::int64_t open = 0;
-    const std::vector<GymExercise> exercises = store.exercises(workout.id);
-    for (const GymExercise& each : exercises) {
-        const GymSets now = store.sets(day, each.id);
-        const GymSets before = store.lastBefore(day, each.id);
-        const int finished = static_cast<int>(now.size());
-        const int count = std::max(each.sets, now.empty() ? 0 : now.rbegin()->first);
-        done += finished;
-        planned += count;
-        if (!open && finished < count) open = each.id;
-        const GymSets& shown = now.empty() ? before : now;
-        const auto best = std::ranges::max_element(shown, {}, [](const auto& set) {
-            return std::pair(set.second.grams.value_or(0), set.second.reps.value_or(0));
-        });
-        auto* row = new Row(each.name,
-                            (finished     ? QStringLiteral("%1 of %2 sets").arg(finished).arg(count)
-                             : count == 1 ? QStringLiteral("1 set")
-                                          : QStringLiteral("%1 sets").arg(count)) +
-                                (best == shown.end() ? QString()
-                                                     : (finished ? QStringLiteral(", best ") : QStringLiteral(", last time ")) +
-                                                           setText(best->second)),
-                            QString(), list_);
-        if (finished >= count) {
-            row->setChecked(true);
-        } else {
-            row->setChevron();
-        }
-        connect(row, &Pressable::clicked, this, [this, id = each.id] { emit openExercise(id); });
-        rows_.push_back(row);
-    }
-    detail_->setText(done ? QStringLiteral("%1 of %2 sets done today").arg(done).arg(planned)
-                          : sizeText(exercises.size(), planned));
-    start_ = new Button(exercises.empty() ? QStringLiteral("Add exercises")
-                        : !open           ? QStringLiteral("Done for today")
-                        : done            ? QStringLiteral("Continue")
-                                          : QStringLiteral("Start workout"),
-                        exercises.empty() || open ? Button::Kind::Primary : Button::Kind::Neutral, this);
-    setFoot(74);
-    connect(start_, &Pressable::clicked, this, [this, open, empty = exercises.empty()] {
-        if (empty) return emit addExercises();
-        if (open) return emit openExercise(open);
-        emit back();
-    });
-}
-
-double WorkoutPage::lay(double width) {
-    title_->setWidth(width);
-    double y = title_->implicitHeight() + 2;
-    detail_->setPosition(QPointF(0, y));
-    y += detail_->implicitHeight() + 16;
-    return stack(rows_, list_, y, width, ROW);
-}
-
-void WorkoutPage::placeFoot() {
-    start_->setPosition(QPointF(touch::GUTTER, footTop() + 4));
-    start_->setSize(QSizeF(columnWidth(), 58));
-}
 
 // ---------------------------------------------------------------- edit
 
@@ -248,9 +50,9 @@ void EditPage::rebuild() {
     connect(name_, &TextField::focusChanged, this, [this](bool focused) {
         if (!focused) name_->setText(workout_.name);
     });
-    const std::vector<GymExercise> all = store_.exercises(workout_.id);
-    for (const GymExercise& each : all) {
-        Line line{new Text(each.name, type::text(17, QFont::DemiBold), colors::Ink, in), {}};
+    setsLabel_ = new Text(QStringLiteral("Sets"), type::text(14), colors::Ink3, in);
+    for (const GymExercise& each : store_.exercises(workout_.id)) {
+        Line line{new Paragraph(each.name, type::text(17, QFont::DemiBold), colors::Ink, in), nullptr, {}};
         const auto key = [&](Sign sign, auto act) {
             auto* made = new Key(sign, false, in);
             made->setBare();
@@ -262,10 +64,11 @@ void EditPage::rebuild() {
             line.keys.push_back(made);
             return made;
         };
-        Key* up = key(Sign::Up, [this, id = each.id] { store_.move(workout_.id, id, -1); });
-        Key* down = key(Sign::Down, [this, id = each.id] { store_.move(workout_.id, id, 1); });
-        if (each == all.front()) up->setDead();
-        if (each == all.back()) down->setDead();
+        Key* fewer = key(Sign::Minus, [this, each] { store_.setSets(workout_.id, each.id, each.sets - 1); });
+        Key* more = key(Sign::Plus, [this, each] { store_.setSets(workout_.id, each.id, each.sets + 1); });
+        if (each.sets <= 1) fewer->setDead();
+        if (each.sets >= MOST_SETS) more->setDead();
+        line.sets = new Text(QString::number(each.sets), type::text(17, QFont::Bold), colors::Ink, in);
         key(Sign::Cross, [this, id = each.id] { store_.remove(workout_.id, id); });
         lines_.push_back(line);
     }
@@ -280,18 +83,23 @@ void EditPage::rebuild() {
 
 double EditPage::lay(double width) {
     name_->setSize(QSizeF(width, 52));
-    double y = 52 + 12;
+    double y = 52 + 16;
+    setsLabel_->setVisible(!lines_.empty());
+    if (!lines_.empty()) {
+        setsLabel_->setPosition(QPointF(width + 12 - 2 * TIGHT - 8 - COUNT / 2 - setsLabel_->implicitWidth() / 2, y));
+        y += setsLabel_->implicitHeight();
+    }
     for (const Line& line : lines_) {
-        double x = width + 12 - 3 * TIGHT - 8;
-        line.name->setFont(type::text(fitted(line.name->text(), x - 14, 17, 14), QFont::DemiBold));
-        line.name->setPosition(QPointF(2, y + (56 - line.name->implicitHeight()) / 2));
-        line.name->setWidth(x - 12);
+        double x = width + 12 - 3 * TIGHT - COUNT - 8;
+        const double tall = std::max(56.0, line.name->wrap(x - 8) + 12);
+        line.name->setPosition(QPointF(0, y + (tall - line.name->height()) / 2 + 1));
         for (QQuickItem* key : line.keys) {
-            key->setPosition(QPointF(x, y + 4));
+            key->setPosition(QPointF(x, y + (tall - 48) / 2));
             key->setSize(QSizeF(TIGHT, 48));
-            x += TIGHT + (key == line.keys[1] ? 8 : 0);
+            x += TIGHT + (key == line.keys[0] ? COUNT : key == line.keys[1] ? 8 : 0);
         }
-        y += 56;
+        line.sets->setPosition(QPointF(line.keys[1]->x() - (COUNT + line.sets->implicitWidth()) / 2, y + (tall - line.sets->implicitHeight()) / 2));
+        y += tall;
     }
     y += 12;
     add_->setPosition(QPointF(0, y));

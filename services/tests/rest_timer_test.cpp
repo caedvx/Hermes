@@ -18,11 +18,14 @@ TEST_CASE("rest counts down to its end and says it is over") {
     rest.start();
     now += 30'000;
     CHECK(rest.seconds() == 90);
+    CHECK(rest.part() == 0.75);
     rest.adjust(15);
     CHECK(rest.seconds() == 105);
     now += 105'000;
     rest.tick();
     CHECK_FALSE(rest.running());
+    CHECK(rest.part() == 0);
+    CHECK(rest.length() == 135);
     CHECK(rest.over());
     CHECK(rest.seconds() == 135);
     CHECK(scheduled == std::vector<qint64>{1'120'000, 1'135'000});

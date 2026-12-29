@@ -2,94 +2,195 @@
 #include "hermes/gym/history_page.hpp"
 
 #include "hermes/gym/format.hpp"
+#include "hermes/gym/parts.hpp"
+#include "hermes/gym/stage.hpp"
+#include "hermes/gym/summary_page.hpp"
 #include "hermes/gym_store.hpp"
-#include "hermes/ui/controls/button.hpp"
-#include "hermes/ui/scene/text.hpp"
+#include "hermes/ui/anim/tween.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
+#include <QCoreApplication>
+#include <QDate>
+#include <QLocale>
+#include <QPointer>
+#include <QThreadPool>
+
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 namespace hermes::gym {
 
 using namespace ui;
 
 namespace {
-constexpr int DAYS = 200;
 
-/// "3 × 8 at 80 kg" when all sets were alike, else each set.
-QString summary(const std::vector<GymSet>& sets) {
-    const GymSet& first = sets.front();
-    if (sets.size() > 1 && first.grams && first.reps && std::ranges::all_of(sets, [&](const GymSet& set) { return set == first; }))
-        return QStringLiteral("%1 × %2 at %3 kg").arg(sets.size()).arg(*first.reps).arg(kilos(*first.grams));
-    QStringList each;
-    for (const GymSet& set : sets) each << setText(set);
-    return each.join(QStringLiteral(", "));
+constexpr int DAYS = 200;
+constexpr int WEEKS = 8;
+constexpr double BARS = 84;
+constexpr double ROW = 76;
+constexpr double THUMB = 52;
+
+QString setCount(int sets) { return sets == 1 ? QStringLiteral("1 set") : QStringLiteral("%1 sets").arg(sets); }
+
+/// Shows the thumb for these muscles in `row` as soon as it is painted; each kind is painted once.
+void showThumb(Row* row, const FigureColours& colours) {
+    using Key = std::pair<std::set<Muscle>, FigureLook>;
+    static std::map<Key, QImage> painted;
+    static std::map<Key, std::vector<QPointer<Row>>> waiting;
+    const Key key(colours.aimed, colours.look);
+    if (const auto found = painted.find(key); found != painted.end()) return row->setPicture(found->second, THUMB);
+    row->setPicture({}, THUMB);
+    std::vector<QPointer<Row>>& rows = waiting[key];
+    rows.push_back(row);
+    if (rows.size() > 1) return;
+    QThreadPool::globalInstance()->start([key, colours] {
+        QImage image = figureThumb(colours, static_cast<int>(THUMB) * 3);
+        QMetaObject::invokeMethod(qApp, [key, image = std::move(image)] {
+            painted[key] = image;
+            for (const QPointer<Row>& each : waiting[key])
+                if (each) each->setPicture(image, THUMB);
+            waiting.erase(key);
+        }, Qt::QueuedConnection);
+    });
 }
+
 }  // namespace
 
-HistoryPage::HistoryPage(GymStore& store, QQuickItem* parent) : Page(parent), store_(store) { rebuild(); }
-
-void HistoryPage::setNotice(const QString& text) {
-    said_ = text;
-    notice_->setText(text);
-    relay();
-}
-
-void HistoryPage::rebuild() {
-    clear();
-    lines_.clear();
+HistoryPage::HistoryPage(const GymStore& store, QQuickItem* parent) : Page(parent) {
     QQuickItem* in = column();
-    title_ = new Text(QStringLiteral("History"), type::text(30, QFont::Bold), colors::Ink, in);
-    save_ = new Button(QStringLiteral("Back up"), Button::Kind::Plain, in);
-    restore_ = new Button(QStringLiteral("Restore"), Button::Kind::Plain, in);
-    notice_ = new Text(said_, type::text(14), colors::Ink3, in);
-    connect(save_, &Pressable::clicked, this, &HistoryPage::backUp);
-    connect(restore_, &Pressable::clicked, this, &HistoryPage::restore);
-    const QString today = gymDay(QDateTime::currentDateTime());
-    for (const GymDay& day : store_.history(DAYS)) {
-        std::size_t sets = 0;
-        for (const GymDay::Entry& entry : day.entries) sets += entry.sets.size();
-        lines_.push_back({new Text(dayText(day.day, today), type::text(20, QFont::Bold), colors::Ink, in),
-                          new Text(sets == 1 ? QStringLiteral("1 set") : QStringLiteral("%1 sets").arg(sets), type::text(15),
-                                   colors::Ink3, in),
-                          26});
-        for (const GymDay::Entry& entry : day.entries) {
-            lines_.push_back({new Text(entry.name, type::text(16, QFont::DemiBold), colors::Ink, in), nullptr, 12});
-            lines_.push_back({new Text(summary(entry.sets), type::text(15), colors::Ink2, in), nullptr, 1});
-        }
+    title_ = new Text(QStringLiteral("History"), type::text(29, QFont::Bold), colors::Ink, in);
+    total_ = new Text(QStringLiteral("Sets per week"), type::text(15), colors::Ink2, in);
+    const std::vector<GymDay> days = store.history(DAYS);
+    if (days.empty()) {
+        total_->setVisible(false);
+        empty_ = new Text(QStringLiteral("Sets you finish show up here."), type::text(16), colors::Ink3, in);
+        return;
     }
-    if (lines_.empty())
-        lines_.push_back({new Text(QStringLiteral("Sets you finish show up here."), type::text(16), colors::Ink3, in), nullptr, 20});
-    relay();
+    const QString today = gymDay(QDateTime::currentDateTime());
+    const QDate now = QDate::fromString(today, Qt::ISODate);
+    const QDate monday = now.addDays(1 - now.dayOfWeek());
+    std::array<int, WEEKS> weeks{};
+    for (const GymDay& day : days) {
+        int sets = 0;
+        double lifted = 0;
+        FigureColours colours{{}, {}, figureLook(store)};
+        for (const GymDay::Entry& entry : day.entries) {
+            sets += static_cast<int>(entry.sets.size());
+            for (const GymSet& set : entry.sets) lifted += static_cast<double>(set.grams.value_or(0)) / 1000 * set.reps.value_or(0);
+            for (const Muscle muscle : store.muscles(store.exercise(entry.name))) {
+                colours.aimed.insert(muscle);
+                colours.sets[muscle] = 6;
+            }
+        }
+        const QDate date = QDate::fromString(day.day, Qt::ISODate);
+        const auto ago = (date.addDays(1 - date.dayOfWeek()).daysTo(monday)) / 7;
+        if (ago >= 0 && ago < WEEKS) weeks[static_cast<std::size_t>(WEEKS - 1 - ago)] += sets;
+        const auto more = day.entries.size() - 1;
+        auto* row = new Row(dayText(day.day, today),
+                            more ? QStringLiteral("%1 +%2").arg(day.entries.front().name).arg(more) : day.entries.front().name,
+                            setCount(sets), in);
+        row->setRightStrong();
+        if (lifted > 0) row->setRightDetail(QStringLiteral("%1 kg").arg(QLocale(QLocale::English).toString(std::llround(lifted))));
+        showThumb(row, colours);
+        connect(row, &Pressable::clicked, this, [this, day = day.day] { emit openDay(day); });
+        rows_.push_back(row);
+    }
+    rows_.back()->setHairline(false);
+    for (int i = 0; i < WEEKS; ++i) {
+        const QDate start = monday.addDays(-7 * (WEEKS - 1 - i));
+        const QString name = i == WEEKS - 1                     ? QStringLiteral("Now")
+                             : i == 0 || start.day() <= 7 ? QLocale(QLocale::English).toString(start, QStringLiteral("d MMM"))
+                                                          : QString::number(start.day());
+        const int sets = weeks[static_cast<std::size_t>(i)];
+        const bool current = i == WEEKS - 1;
+        auto* bar = new RoundedRect(in);
+        bar->setRadius(sets ? 5 : 1);
+        bar->setColor(current && sets ? colors::Ink : QColor(0x3A, 0x41, 0x45));
+        weeks_.push_back({bar, new Text(sets ? QString::number(sets) : QString(), type::text(13, QFont::DemiBold), current ? colors::Ink : colors::Ink2, in),
+                          new Text(name, type::text(12), current ? colors::Ink : colors::Ink3, in), sets});
+    }
 }
 
 double HistoryPage::lay(double width) {
-    double y = 0;
-    double x = width + 12;
-    for (Button* button : {restore_, save_}) {
-        x -= button->implicitWidth();
-        button->setPosition(QPointF(x, (title_->implicitHeight() - touch::TARGET) / 2));
-        button->setSize(QSizeF(button->implicitWidth(), touch::TARGET));
+    double y = title_->implicitHeight();
+    total_->setPosition(QPointF(width - total_->implicitWidth(), y - total_->implicitHeight() - 5));
+    if (empty_) {
+        empty_->setPosition(QPointF(0, y + 16));
+        return y + 40;
     }
-    y += title_->implicitHeight();
-    if (!said_.isEmpty()) {
-        notice_->setPosition(QPointF(0, y + 6));
-        notice_->setWidth(width);
-        y += 6 + notice_->implicitHeight();
+    y += 16;
+    int most = 1;
+    for (const Week& each : weeks_) most = std::max(most, each.sets);
+    constexpr double GAP = 7;
+    const double wide = (width - GAP * (WEEKS - 1)) / WEEKS;
+    double x = 0;
+    for (const Week& each : weeks_) {
+        const double tall = each.sets ? std::max(10.0, BARS * each.sets / most) : 2;
+        const double top = y + 20 + BARS - tall;
+        each.bar->setPosition(QPointF(x, top));
+        each.bar->setSize(QSizeF(wide, tall));
+        each.count->setPosition(QPointF(x + (wide - each.count->implicitWidth()) / 2, top - 20));
+        each.label->setPosition(QPointF(x + (wide - each.label->implicitWidth()) / 2, y + 20 + BARS + 6));
+        x += wide + GAP;
     }
-    for (const Line& line : lines_) {
-        y += line.before;
-        const double right = line.right ? line.right->implicitWidth() + 12 : 0;
-        line.left->setPosition(QPointF(0, y));
-        line.left->setWidth(width - right);
-        if (line.right) line.right->setPosition(QPointF(width - right + 12, y + line.left->implicitHeight() - line.right->implicitHeight() - 2));
-        y += line.left->implicitHeight();
+    y += 20 + BARS + 24 + 14;
+    for (Row* row : rows_) {
+        row->setPosition(QPointF(0, y));
+        row->setSize(QSizeF(width, ROW));
+        y += ROW;
     }
     return y;
 }
 
-void HistoryPage::itemChange(ItemChange change, const ItemChangeData& data) {
-    Page::itemChange(change, data);
+HistoryScreen::HistoryScreen(const GymStore& store, QQuickItem* parent)
+    : QQuickItem(parent), store_(store), enter_(new Tween(1, [this](double at) {
+          if (!page_) return;
+          page_->setOpacity(at);
+          page_->setX(from_ * (1 - at));
+      }, this)) {
+    rebuild();
+}
+
+void HistoryScreen::show(Page* page, bool day) {
+    if (page_) {
+        page_->disconnect(this);
+        page_->setVisible(false);
+        page_->deleteLater();
+    }
+    page_ = page;
+    page_->setSize(size());
+    from_ = day == inDay_ ? 0 : day ? 26 : -26;
+    if (day != inDay_) enter_->jump(0);
+    enter_->to(1, motion::QUICK + 60);
+    inDay_ = day;
+}
+
+void HistoryScreen::rebuild() {
+    auto* page = new HistoryPage(store_, this);
+    connect(page, &HistoryPage::openDay, this, &HistoryScreen::showDay);
+    show(page, false);
+}
+
+void HistoryScreen::showDay(const QString& day) {
+    std::vector<GymExercise> exercises;
+    for (const GymDay& each : store_.history(DAYS)) {
+        if (each.day != day) continue;
+        for (const GymDay::Entry& entry : each.entries) exercises.push_back({store_.exercise(entry.name), entry.name});
+    }
+    auto* page = new SummaryPage(store_, day, dayText(day, gymDay(QDateTime::currentDateTime())), exercises,
+                                 QStringLiteral("History"), this);
+    connect(page, &Page::back, this, &HistoryScreen::rebuild);
+    show(page, true);
+}
+
+void HistoryScreen::geometryChange(const QRectF& next, const QRectF& previous) {
+    QQuickItem::geometryChange(next, previous);
+    if (page_) page_->setSize(next.size());
+}
+
+void HistoryScreen::itemChange(ItemChange change, const ItemChangeData& data) {
+    QQuickItem::itemChange(change, data);
     if (change == ItemVisibleHasChanged && data.boolValue) rebuild();
 }
 

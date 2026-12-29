@@ -244,8 +244,28 @@ void GymStore::save(const QString& day, std::int64_t exercise, int number, const
         {day, qlonglong(exercise), number, orNull(set.grams), orNull(set.reps), qlonglong(timeMs)});
 }
 
+std::vector<Muscle> GymStore::muscles(std::int64_t exercise) const {
+    const std::string known = name(exercise).toStdString();
+    if (const LibraryExercise* found = findExercise(known)) return found->main;
+    std::vector<Muscle> own;
+    QSqlQuery query = run(connection_, "SELECT muscle FROM gym_exercise_muscle WHERE exercise = ? ORDER BY muscle",
+                          {qlonglong(exercise)});
+    while (query.next()) own.push_back(static_cast<Muscle>(query.value(0).toInt()));
+    return own.empty() ? likelyMuscles(known) : own;
+}
+
 std::int64_t GymStore::startedMs(const QString& day) const {
     QSqlQuery query = run(connection_, "SELECT MIN(time_ms) FROM gym_set WHERE day = ?", {day});
+    return query.next() ? query.value(0).toLongLong() : 0;
+}
+
+std::int64_t GymStore::endedMs(const QString& day) const {
+    QSqlQuery query = run(connection_, "SELECT MAX(time_ms) FROM gym_set WHERE day = ?", {day});
+    return query.next() ? query.value(0).toLongLong() : 0;
+}
+
+std::int64_t GymStore::exercise(const QString& name) const {
+    QSqlQuery query = run(connection_, "SELECT id FROM gym_exercise WHERE name = ? COLLATE NOCASE", {name});
     return query.next() ? query.value(0).toLongLong() : 0;
 }
 

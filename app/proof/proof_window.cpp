@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "proof_window.hpp"
 
-#include "record_screen.hpp"
-
 #include "hermes/ui/scene/pressable.hpp"
 #include "hermes/ui/scene/rounded_rect.hpp"
 #include "hermes/ui/scene/text.hpp"
@@ -18,7 +16,7 @@ namespace hermes::proof {
 using namespace hermes::ui;
 
 namespace {
-constexpr double BAR = 60;
+constexpr double BAR = 64;
 }
 
 double keyboardEdge(double height, double safeBottom, const QRectF& keyboard) {
@@ -40,51 +38,42 @@ std::optional<double> keyboardTop(const QQuickWindow& window) {
 
 class TabButton : public Pressable {
 public:
-    TabButton(const QString& name, QQuickItem* parent)
+    TabButton(const QString& name, gym::Sign sign, QQuickItem* parent)
         : Pressable(parent),
-          mark_(new RoundedRect(this)),
-          label_(new Text(name, type::text(15, QFont::DemiBold), colors::Ink3, this)) {
-        mark_->setColor(colors::Ink);
-        mark_->setRadius(1.5);
-        mark_->setVisible(false);
-    }
+          sign_(new gym::Glyph(sign, 22, colors::Ink3, this)),
+          label_(new Text(name, type::text(12, QFont::DemiBold), colors::Ink3, this)) {}
     void setShown(bool shown) {
         label_->setColor(shown ? colors::Ink : colors::Ink3);
-        mark_->setVisible(shown);
+        sign_->setColor(shown ? colors::Ink : colors::Ink3);
     }
 
 protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override {
         Pressable::geometryChange(next, previous);
-        label_->setPosition(
-            QPointF((next.width() - label_->implicitWidth()) / 2, (next.height() - label_->implicitHeight()) / 2));
-        mark_->setPosition(QPointF((next.width() - 28) / 2, 0));
-        mark_->setSize(QSizeF(28, 3));
+        sign_->setPosition(QPointF((next.width() - sign_->width()) / 2, 11));
+        label_->setPosition(QPointF((next.width() - label_->implicitWidth()) / 2, 38));
     }
 
 private:
-    RoundedRect* mark_;
+    gym::Glyph* sign_;
     Text* label_;
 };
 
-ProofWindow::ProofWindow(Recorder& recorder) : line_(new RoundedRect(contentItem())) {
-    setTitle(QStringLiteral("Hermes proof"));
+ProofWindow::ProofWindow() : line_(new RoundedRect(contentItem())) {
+    setTitle(QStringLiteral("Hermes"));
     setColor(colors::Ground);
     setFlag(Qt::ExpandedClientAreaHint);
     line_->setColor(colors::Line);
-    auto* record = new RecordScreen(recorder);
-    connect(record, &RecordScreen::openSettings, this, &ProofWindow::openSettings);
-    addTab(QStringLiteral("Record"), record);
     connect(this, &QWindow::safeAreaMarginsChanged, this, &ProofWindow::place);
     const QInputMethod* input = QGuiApplication::inputMethod();
     connect(input, &QInputMethod::keyboardRectangleChanged, this, &ProofWindow::place);
     connect(input, &QInputMethod::visibleChanged, this, &ProofWindow::place);
 }
 
-void ProofWindow::addTab(const QString& name, QQuickItem* page) {
+void ProofWindow::addTab(const QString& name, gym::Sign sign, QQuickItem* page) {
     const int index = static_cast<int>(tabs_.size());
     page->setParentItem(contentItem());
-    auto* button = new TabButton(name, contentItem());
+    auto* button = new TabButton(name, sign, contentItem());
     connect(button, &Pressable::clicked, this, [this, index] { show(index); });
     tabs_.push_back({button, page});
     show(shown_);
@@ -101,26 +90,33 @@ void ProofWindow::show(int tab) {
     }
 }
 
+void ProofWindow::setImmersed(bool on) {
+    immersed_ = on;
+    place();
+}
+
 void ProofWindow::resizeEvent(QResizeEvent* event) {
     QQuickWindow::resizeEvent(event);
     place();
 }
 
 void ProofWindow::place() {
+    if (tabs_.empty()) return;
     const QMarginsF safe = safeAreaMargins();
     const double wide = width() - safe.left() - safe.right();
     // While typing the page gets the tabs' room.
     const std::optional<double> keyboard = keyboardTop(*this);
     const double barTop = height() - safe.bottom() - BAR;
-    const double pageBottom = keyboard.value_or(barTop);
-    line_->setVisible(!keyboard);
+    const bool bar = !keyboard && !immersed_;
+    const double pageBottom = keyboard.value_or(immersed_ ? height() - safe.bottom() : barTop);
+    line_->setVisible(bar);
     line_->setPosition(QPointF(0, barTop));
     line_->setSize(QSizeF(width(), 1));
     const double each = wide / static_cast<double>(tabs_.size());
     for (std::size_t i = 0; i < tabs_.size(); ++i) {
         tabs_[i].page->setPosition(QPointF(safe.left(), safe.top()));
         tabs_[i].page->setSize(QSizeF(wide, pageBottom - safe.top()));
-        tabs_[i].button->setVisible(!keyboard);
+        tabs_[i].button->setVisible(bar);
         tabs_[i].button->setPosition(QPointF(safe.left() + each * static_cast<double>(i), barTop));
         tabs_[i].button->setSize(QSizeF(each, BAR));
     }

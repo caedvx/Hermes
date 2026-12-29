@@ -32,8 +32,12 @@ signals:
 protected:
     void setBack(const QString& label);
     void setAction(const QString& label);
+    /// A quiet word at the right of the header.
+    void setNote(const QString& note);
     QQuickItem* column() const;
     double columnWidth() const;
+    /// What the column can be high without scrolling.
+    double viewHeight() const;
     /// Puts everything in place for this width and returns the column's height.
     virtual double lay(double width) = 0;
     void relay();
@@ -50,9 +54,12 @@ protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override;
 
 private:
+    void placeHeader();
+
     ui::Button* back_ = nullptr;
     Glyph* chevron_ = nullptr;
     ui::Button* action_ = nullptr;
+    ui::Text* note_ = nullptr;
     ui::ScrollView* view_;
     double covered_ = 0;
     double pinned_ = 0;

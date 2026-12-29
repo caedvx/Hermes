@@ -22,7 +22,7 @@ namespace hermes::gym {
 class Page;
 class RestBar;
 
-/// The gym part of the app: one page at a time, with the rest timer over its foot.
+/// The gym part of the app: one page at a time. Away from the exercise a running rest stays over the foot.
 class GymScreen : public QQuickItem {
     Q_OBJECT
 public:
@@ -41,8 +41,18 @@ public:
     void showCoach();
     /// Help itself with premium, else the account.
     void showHelp();
+    void showSettings();
+    /// How the last backup or restore went, shown in the settings.
+    void setNotice(const QString& text);
+    void showSummary(std::int64_t workout);
     void showAccount();
     void showLibrary(std::int64_t workout, bool fromEdit);
+
+signals:
+    void backUp();
+    void restore();
+    /// Sets are being done: the page wants the whole window.
+    void immersed(bool on);
 
 protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override;
@@ -61,6 +71,10 @@ private:
     Page* page_ = nullptr;
     int depth_ = 0;
     bool typing_ = false;
+    /// The workout picked on the start; 0 for whichever is next.
+    std::int64_t chosen_ = 0;
+    bool immersed_ = false;
+    QString notice_;
     ui::Tween* enter_;
     double from_ = 0;
     RestBar* bar_;
