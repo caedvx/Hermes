@@ -42,7 +42,8 @@ public class RestAlarm extends BroadcastReceiver {
         if (Build.VERSION.SDK_INT >= 33 && context instanceof Activity activity)
             activity.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 0);
         if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
-            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endMs, over);
+            // OxygenOS lets every other exact alarm come late by up to three quarters of the wait.
+            alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(endMs, opened(context)), over);
         else
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endMs, over);
     }
@@ -61,13 +62,12 @@ public class RestAlarm extends BroadcastReceiver {
         channel.enableVibration(false);
         for (String old : OLD_CHANNELS) manager.deleteNotificationChannel(old);
         manager.createNotificationChannel(channel);
-        Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         manager.notify(NOTIFICATION, new Notification.Builder(context, CHANNEL)
             .setSmallIcon(context.getResources().getIdentifier("ic_notification", "drawable", context.getPackageName()))
             .setContentTitle("Rest over")
             .setContentText("Next set")
             .setCategory(Notification.CATEGORY_ALARM)
-            .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(opened(context))
             .setAutoCancel(true)
             .setTimeoutAfter(60_000)
             .build());
@@ -80,5 +80,10 @@ public class RestAlarm extends BroadcastReceiver {
             vibrator.vibrate(buzz, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
         // The buzz ends with the process, which may go once this returns.
         new Handler(Looper.getMainLooper()).postDelayed(running::finish, BUZZ_MS);
+    }
+
+    private static PendingIntent opened(Context context) {
+        return PendingIntent.getActivity(context, 0,
+            context.getPackageManager().getLaunchIntentForPackage(context.getPackageName()), PendingIntent.FLAG_IMMUTABLE);
     }
 }

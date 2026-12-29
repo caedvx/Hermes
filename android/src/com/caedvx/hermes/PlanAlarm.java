@@ -25,6 +25,9 @@ public class PlanAlarm extends BroadcastReceiver {
     private static final String TEXT = "text:";
     /** How late a reminder still helps when the phone was off at its time. */
     private static final long LATE_MS = 60 * 60 * 1000L;
+    /** Only an alarm clock comes on time on OxygenOS, but it shows on the lock screen, so it is set this late. The
+     *  alarm before it can be up to an hour late. */
+    private static final long CLOCK_MS = 90 * 60 * 1000L;
 
     public static void set(Context context, int number, long atMs, String title, String text) {
         context.getSystemService(AlarmManager.class).cancel(due(context, number));
@@ -48,12 +51,15 @@ public class PlanAlarm extends BroadcastReceiver {
         }
         int number = intent.getIntExtra(NUMBER, 0);
         SharedPreferences plans = stored(context);
-        // Taken back or moved while this was on its way.
-        if (plans.getLong(AT + number, Long.MAX_VALUE) > System.currentTimeMillis()) return;
+        if (!plans.contains(AT + number)) return;
+        long atMs = plans.getLong(AT + number, 0);
+        if (atMs > System.currentTimeMillis()) {
+            schedule(context, number, atMs);
+            return;
+        }
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(
             new NotificationChannel(CHANNEL, "Plans", NotificationManager.IMPORTANCE_DEFAULT));
-        Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         String text = plans.getString(TEXT + number, "");
         manager.notify(TAG, number, new Notification.Builder(context, CHANNEL)
             .setSmallIcon(context.getResources().getIdentifier("ic_notification", "drawable", context.getPackageName()))
@@ -61,7 +67,7 @@ public class PlanAlarm extends BroadcastReceiver {
             .setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
             .setCategory(Notification.CATEGORY_REMINDER)
-            .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(opened(context))
             .setAutoCancel(true)
             .build());
         forget(context, number);
@@ -80,10 +86,18 @@ public class PlanAlarm extends BroadcastReceiver {
 
     private static void schedule(Context context, int number, long atMs) {
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
-        if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
-            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, due(context, number));
-        else
+        long clockMs = atMs - CLOCK_MS;
+        if (Build.VERSION.SDK_INT >= 31 && !alarms.canScheduleExactAlarms())
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, due(context, number));
+        else if (clockMs > System.currentTimeMillis())
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, clockMs, due(context, number));
+        else
+            alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(atMs, opened(context)), due(context, number));
+    }
+
+    private static PendingIntent opened(Context context) {
+        return PendingIntent.getActivity(context, 0,
+            context.getPackageManager().getLaunchIntentForPackage(context.getPackageName()), PendingIntent.FLAG_IMMUTABLE);
     }
 
     private static PendingIntent due(Context context, int number) {

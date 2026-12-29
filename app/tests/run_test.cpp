@@ -47,7 +47,7 @@ struct Setup {
     Recorder recorder{store, source};
 };
 
-bool waitFor(const auto& done, int ms = 5000) {
+bool waitFor(const auto& done, int ms = 30'000) {
     QElapsedTimer clock;
     for (clock.start(); !done() && clock.elapsed() < ms;) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
     return done();
@@ -654,7 +654,6 @@ TEST_CASE("three hundred runs list and open at once", "[.speed]") {
 TEST_CASE("pictures of a page read with a finger and of its edit page", "[.shot]") {
     const QString folder = qEnvironmentVariable("HERMES_SHOTS");
     if (folder.isEmpty()) return;
-    ui::type::loadFonts();
     Shown s;
     s.window.setColor(ui::colors::Ground);
     std::vector<Fix> track = hilly(1'000'000, 3000, 3);

@@ -893,7 +893,6 @@ TEST_CASE("large text cuts nothing and covers nothing among friends") {
 }
 
 TEST_CASE("show a page", "[.show]") {
-    ui::type::loadFonts();
     const QString what = qEnvironmentVariable("SHOT", "feed");
     const std::int64_t now = QDateTime::currentMSecsSinceEpoch();
     World world;

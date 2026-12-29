@@ -513,7 +513,6 @@ QImage loop() {
 }  // namespace
 
 TEST_CASE("pictures of the pages", "[.shot]") {
-    hermes::ui::type::loadFonts();
     Gym gym;
     const QDate last(2026, 12, 24);
     for (int i = 0; i < 40; ++i) {
