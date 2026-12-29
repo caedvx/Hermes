@@ -95,7 +95,8 @@ struct Plan {
     bool imGoing = false;
 };
 
-enum class ShareState { Private, Waiting, Shared };
+/// Unknown after signing in, until the server has said what of mine it has.
+enum class ShareState { Private, Waiting, Shared, Unknown };
 
 /// Friends, what they shared, and what this phone shares. Everything last seen is kept in a file, so it shows without
 /// a connection; what is shared offline waits and is sent later. Nothing leaves the phone unless it was shared.
@@ -135,7 +136,11 @@ public:
     ShareState state(const QString& uid) const;
     void shareRun(std::int64_t recording);
     void shareDay(const QString& day);
+    /// Shared again only by hand.
     void unshare(const QString& uid);
+    /// Shares it when everything is to be shared.
+    void runEnded(std::int64_t recording);
+    void dayEnded(const QString& day);
     /// Sends changed sessions of mine again and takes back those deleted on this phone. Cheap when nothing changed.
     void catchUp();
     /// Shares every session as it ends.

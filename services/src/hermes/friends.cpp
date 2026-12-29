@@ -36,6 +36,10 @@ constexpr int RUN_FORM = 1;
 constexpr std::size_t KEPT_SESSIONS = 100;
 constexpr const char* SHARE_ALL = "friends_share_all";
 constexpr const char* HOME_CUT = "friends_home_cut";
+/// The cut was changed while it was not known which runs the server has.
+constexpr const char* CUT_DUE = "friends_cut_due";
+/// Followed by the uid of a session the user took back.
+constexpr const char* WITHDRAWN = "friends_withdrawn/";
 constexpr int MOST_HOME_CUT = 5000;
 
 constexpr int MOST_NAME = 30;
@@ -269,6 +273,8 @@ struct Picture {
     std::map<QString, std::vector<Comment>> comments;
     /// Every session of mine the server is known to have, and when it started.
     std::map<QString, std::int64_t> shared;
+    /// Whether that is all of them.
+    bool listed = false;
 
     SharedSession* session(const QString& uid) {
         const auto at = std::ranges::find(feed, uid, &SharedSession::uid);
@@ -314,7 +320,7 @@ QJsonObject toJson(const Picture& picture) {
     for (const auto& [uid, start] : picture.shared) shared[uid] = num(start);
     return {{"me", toJson(picture.me)}, {"code", picture.code}, {"friends", toArray(picture.friends)}, {"feed", toArray(feed)},
             {"more", picture.more || picture.feed.size() > KEPT_SESSIONS}, {"boards", boards},
-            {"challenges", toArray(picture.challenges)}, {"plans", toArray(picture.plans)}, {"comments", comments}, {"shared", shared}};
+            {"challenges", toArray(picture.challenges)}, {"plans", toArray(picture.plans)}, {"comments", comments}, {"shared", shared}, {"listed", picture.listed}};
 }
 
 std::map<Measure, std::vector<Standing>> readBoards(const QJsonValue& value) {
@@ -339,6 +345,7 @@ Picture readPicture(const QJsonObject& value) {
     for (auto it = comments.begin(); it != comments.end(); ++it) picture.comments[it.key()] = listed<Comment>(it.value(), readComment);
     const QJsonObject shared = value["shared"].toObject();
     for (auto it = shared.begin(); it != shared.end(); ++it) picture.shared[it.key()] = it->toInteger();
+    picture.listed = value["listed"].toBool();
     return picture;
 }
 
@@ -502,14 +509,14 @@ void apply(Picture& picture, const Op& op) {
     }
 }
 
-enum class Part { Me, People, Feed, Boards, Challenges, Plans };
-constexpr std::array PARTS{Part::Me, Part::People, Part::Feed, Part::Boards, Part::Challenges, Part::Plans};
+enum class Part { Me, People, Feed, Boards, Challenges, Plans, Mine };
+constexpr std::array PARTS{Part::Me, Part::People, Part::Feed, Part::Boards, Part::Challenges, Part::Plans, Part::Mine};
 
 std::set<Part> touchedBy(Act act) {
     switch (act) {
     case Act::Name: return {Part::Me};
     case Act::Share:
-    case Act::Unshare: return {Part::Feed, Part::Boards, Part::Challenges};
+    case Act::Unshare: return {Part::Feed, Part::Boards, Part::Challenges, Part::Mine};
     case Act::Clap:
     case Act::Comment:
     case Act::RemoveComment: return {Part::Feed};
@@ -764,6 +771,7 @@ struct Friends::Private {
         case Part::Boards: return QStringLiteral("/v1/boards");
         case Part::Challenges: return QStringLiteral("/v1/challenges");
         case Part::Plans: return QStringLiteral("/v1/plans");
+        case Part::Mine: return QStringLiteral("/v1/sessions");
         }
         return {};
     }
@@ -788,6 +796,7 @@ struct Friends::Private {
         asked[part] = false;
         request("GET", pathOf(part), {}, [this, part](const Account::Answer& answer) {
             const bool old = asked[part];
+            const bool listed = base.listed;
             asked.erase(part);
             if (old) {
                 ask(part);
@@ -807,8 +816,34 @@ struct Friends::Private {
                 offline = std::exchange(missed, false);
                 if (unsaved) store();
             }
+            if (base.listed && !listed) firstListed();
             emit q.changed();
         });
+    }
+
+    /// What was decided about my sessions before it was known which of them the server has.
+    void firstListed() {
+        bool queue = false;
+        const bool due = gym.setting(CUT_DUE, 0) != 0;
+        std::map<QString, std::int64_t> known;
+        if (due)
+            for (const Recording& each : runs.finished()) known[each.uid] = each.id;
+        for (const QString& uid : mine()) {
+            const bool back = withdrawn(uid) && q.state(uid) == ShareState::Shared;
+            if (back) unshare(uid);
+            else if (const auto run = known.find(uid); run != known.end()) shareRun(run->second);
+            else continue;
+            queue = true;
+        }
+        if (due) gym.set(CUT_DUE, 0);
+        if (queue) queued();
+        catchUp();
+    }
+
+    static QByteArray withdrawnKey(const QString& uid) { return WITHDRAWN + uid.toUtf8(); }
+    bool withdrawn(const QString& uid) const { return gym.setting(withdrawnKey(uid).constData(), 0) != 0; }
+    void setWithdrawn(const QString& uid, bool on) {
+        if (on != withdrawn(uid)) gym.set(withdrawnKey(uid).constData(), on ? 1 : 0);
     }
 
     /// False for an answer that does not read, which changes nothing.
@@ -837,6 +872,13 @@ struct Friends::Private {
         case Part::Plans:
             if (!body["plans"].isArray()) return false;
             base.plans = listed<Plan>(body["plans"], readPlan);
+            return true;
+        case Part::Mine:
+            if (!body["sessions"].isArray()) return false;
+            base.shared.clear();
+            for (const QJsonValue& each : body["sessions"].toArray())
+                if (const QString uid = each["uid"].toString(); !uid.isEmpty()) base.shared[uid] = each["start"].toInteger();
+            base.listed = true;
             return true;
         }
         return false;
@@ -1296,7 +1338,7 @@ struct Friends::Private {
                 for (const GymSet& set : entry.sets) {
                     if (!counts(set)) continue;
                     ++sets;
-                    session.grams += std::max<std::int64_t>(0, set.grams.value_or(0)) * set.reps.value_or(0);
+                    session.grams += liftedGrams(entry.name, set);
                 }
                 if (sets == 0) continue;
                 session.sets += sets;
@@ -1310,7 +1352,7 @@ struct Friends::Private {
         if (session.sets == 0) return std::nullopt;
         session.startMs = gym.startedMs(day);
         if (session.startMs == 0) session.startMs = QDate::fromString(day, Qt::ISODate).startOfDay().addSecs(12 * 3600).toMSecsSinceEpoch();
-        else session.activeMs = std::clamp<std::int64_t>(gym.endedMs(day) - session.startMs, 0, MOST_ACTIVE_MS);
+        else session.activeMs = gym.activeMs(day);
         session.title = cut(gym.title(day), MOST_TITLE);
         if (session.title.isEmpty()) session.title = cut(workoutNames(gym, std::move(done)), MOST_TITLE);
         session.note = cut(gym.note(day), MOST_NOTE);
@@ -1491,19 +1533,34 @@ ShareState Friends::state(const QString& uid) const {
         if (op->act == Act::Share) return ShareState::Waiting;
         if (op->act == Act::Unshare) return ShareState::Private;
     }
-    return d_->base.shared.contains(uid) ? ShareState::Shared : ShareState::Private;
+    if (d_->base.shared.contains(uid)) return ShareState::Shared;
+    return d_->base.listed || !signedIn() ? ShareState::Private : ShareState::Unknown;
 }
 
 void Friends::shareRun(std::int64_t recording) {
-    if (d_->mayShare() && d_->shareRun(recording)) d_->queued();
+    if (!d_->mayShare() || !d_->shareRun(recording)) return;
+    d_->setWithdrawn(d_->runs.recording(recording)->uid, false);
+    d_->queued();
 }
 
 void Friends::shareDay(const QString& day) {
-    if (d_->mayShare() && d_->shareDay(day)) d_->queued();
+    if (!d_->mayShare() || !d_->shareDay(day)) return;
+    d_->setWithdrawn(d_->gym.uid(day), false);
+    d_->queued();
+}
+
+void Friends::runEnded(std::int64_t recording) {
+    const auto run = d_->runs.recording(recording);
+    if (run && shareAll() && !d_->withdrawn(run->uid)) shareRun(recording);
+}
+
+void Friends::dayEnded(const QString& day) {
+    if (shareAll() && !d_->withdrawn(d_->gym.uid(day))) shareDay(day);
 }
 
 void Friends::unshare(const QString& uid) {
     if (!signedIn() || uid.isEmpty()) return;
+    d_->setWithdrawn(uid, true);
     d_->unshare(uid);
     d_->queued(uid);
 }
@@ -1525,9 +1582,11 @@ void Friends::setHomeCut(int meters) {
     if (wanted == homeCut()) return;
     d_->gym.set(HOME_CUT, wanted);
     bool any = false;
+    const auto counts = [](ShareState state) { return state == ShareState::Shared || state == ShareState::Waiting; };
+    if (!signedIn() || !d_->base.listed) d_->gym.set(CUT_DUE, 1);
     if (signedIn())
         for (const Recording& each : d_->runs.finished())
-            if (!each.uid.isEmpty() && state(each.uid) != ShareState::Private) any = d_->shareRun(each.id) || any;
+            if (!each.uid.isEmpty() && counts(state(each.uid))) any = d_->shareRun(each.id) || any;
     if (any) d_->queued();
     else emit changed();
 }

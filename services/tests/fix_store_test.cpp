@@ -376,20 +376,25 @@ TEST_CASE("a copy from the first version is read, and twice adds nothing") {
     CHECK_FALSE(store.unfinished());
 }
 
-TEST_CASE("a run removed here does not come back from a copy") {
+TEST_CASE("a run removed here comes back from a copy made before") {
     QTemporaryDir dir;
     const QString copy = dir.filePath("copy.db");
     FixStore store(dir.filePath("proof.db"));
     const std::int64_t id = stored(store, 1000);
     store.copyInto(copy);
+    const std::size_t points = store.fixes(id).size();
+    const QString uid = store.recording(id)->uid;
     store.remove(id);
     store.addFrom(copy);
-    CHECK(store.finished().empty());
-    Raw{copy}("UPDATE recording SET start_ms = 5");
+    REQUIRE(store.finished().size() == 1);
+    CHECK(store.finished().front().uid == uid);
+    CHECK_FALSE(store.removed(uid));
+    CHECK(store.fixes(store.finished().front().id).size() == points);
     store.addFrom(copy);
-    CHECK(store.finished().empty());
+    CHECK(store.finished().size() == 1);
 
-    // Nor does one that was removed where the file comes from.
+    // One that was removed where the file comes from stays away.
+    store.remove(id);
     FixStore other(dir.filePath("other.db"));
     other.addFrom(dir.filePath("proof.db"));
     CHECK(other.finished().empty());

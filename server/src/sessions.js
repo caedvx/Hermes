@@ -52,6 +52,11 @@ async function feed({ db, who, url }) {
   return say(200, { sessions, more: results.length > page.length });
 }
 
+async function own({ db, who }) {
+  const { results } = await db.prepare('SELECT uid, start FROM shared WHERE account = ? ORDER BY start DESC, uid DESC').bind(who.id).all();
+  return say(200, { sessions: results });
+}
+
 async function share({ db, who, body, now }, uid) {
   if (!isUid(uid) || body.start > now + DAY) return no(400, 'body');
   if (!who.name) return no(403, 'name');
@@ -128,6 +133,7 @@ async function uncomment({ db, who }, id) {
 
 export const routes = [
   ['GET /v1/feed', feed],
+  ['GET /v1/sessions', own],
   ['PUT /v1/sessions/:uid', share, session],
   ['DELETE /v1/sessions/:uid', unshare],
   ['PUT /v1/sessions/:uid/clap', clap],

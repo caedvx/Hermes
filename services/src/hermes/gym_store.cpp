@@ -305,6 +305,20 @@ std::int64_t GymStore::endedMs(const QString& day) const {
     return query.next() ? query.value(0).toLongLong() : 0;
 }
 
+std::int64_t GymStore::activeMs(const QString& day) const {
+    constexpr std::int64_t LONGEST_MS = 6 * 3'600'000;
+    const std::int64_t started = startedMs(day);
+    const std::int64_t took = endedMs(day) - started;
+    return started > 0 && took > 0 && took < LONGEST_MS ? took : 0;
+}
+
+std::int64_t liftedGrams(const QString& exercise, const GymSet& set) {
+    if (set.kind == SetKind::WarmUp) return 0;
+    const LibraryExercise* known = findExercise(exercise.toStdString());
+    if (known && weightHelps(*known)) return 0;
+    return std::max<std::int64_t>(0, set.grams.value_or(0)) * set.reps.value_or(0);
+}
+
 std::int64_t GymStore::exercise(const QString& name) const {
     QSqlQuery query = run(connection_, "SELECT id FROM gym_exercise WHERE name = ? COLLATE NOCASE", {name});
     return query.next() ? query.value(0).toLongLong() : 0;
@@ -450,10 +464,12 @@ void GymStore::replaceFrom(const QString& path) {
                              "WHERE true ON CONFLICT DO UPDATE SET title = excluded.title, note = excluded.note, "
                              "uid = COALESCE(MIN(uid, excluded.uid), uid, excluded.uid)");
             // All but the rest running when the backup was made. A restore must not show more of the way home than
-            // this phone does, so the larger cut stays; 200 is what counts where none was chosen.
+            // this phone does, so the larger cut stays; 200 is what counts where none was chosen. Nor may it start
+            // sharing, or share again what was taken back.
             run(connection_, "INSERT OR REPLACE INTO setting(key, value) SELECT key, CASE key WHEN 'friends_home_cut' "
                              "THEN MAX(value, COALESCE((SELECT value FROM main.setting WHERE key = 'friends_home_cut'), 200)) "
-                             "ELSE value END FROM saved.setting WHERE key <> 'rest_end'");
+                             "ELSE CASE WHEN key LIKE 'friends_withdrawn/%' THEN MAX(value, COALESCE((SELECT value FROM main.setting AS own WHERE own.key = saved.setting.key), 0)) "
+                             "ELSE value END END FROM saved.setting WHERE key NOT IN ('rest_end', 'friends_share_all', 'friends_cut_due')");
         });
     });
 }

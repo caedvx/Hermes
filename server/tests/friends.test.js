@@ -23,7 +23,7 @@ test('everything needs a session', async () => {
   const { call } = setup();
   const u = uid(1);
   for (const route of ['GET /v1/me', 'PUT /v1/me', 'POST /v1/me/code', 'GET /v1/friends', 'POST /v1/friends', 'DELETE /v1/friends/1', 'GET /v1/feed',
-    `PUT /v1/sessions/${u}`, `DELETE /v1/sessions/${u}`, `PUT /v1/sessions/${u}/clap`, `DELETE /v1/sessions/${u}/clap`,
+    'GET /v1/sessions', `PUT /v1/sessions/${u}`, `DELETE /v1/sessions/${u}`, `PUT /v1/sessions/${u}/clap`, `DELETE /v1/sessions/${u}/clap`,
     `GET /v1/sessions/${u}/comments`, `POST /v1/sessions/${u}/comments`, 'DELETE /v1/comments/1', 'GET /v1/boards', 'GET /v1/challenges',
     'POST /v1/challenges', 'PUT /v1/challenges/1/me', 'DELETE /v1/challenges/1/me', 'DELETE /v1/challenges/1', 'GET /v1/plans',
     'POST /v1/plans', 'PUT /v1/plans/1/me', 'DELETE /v1/plans/1/me', 'DELETE /v1/plans/1'])

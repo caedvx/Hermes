@@ -337,8 +337,10 @@ void FixStore::addFrom(const QString& path) {
                                    column("removed", "0") + " = 0 AND start_ms NOT IN (SELECT start_ms FROM main.recording) "
                                    "ORDER BY start_ms";
         sql::transaction(connection_, [&] {
-            // The numbers there may stand for other runs here; its uid tells a run, or the moment it started. Runs
-            // removed here count as here.
+            if (there.contains(QStringLiteral("uid")))
+                run(connection_, "UPDATE main.recording SET removed = 0 WHERE removed = 1 AND uid <> '' AND uid IN "
+                                 "(SELECT uid FROM saved.recording WHERE finished = 1 AND " + column("removed", "0") + " = 0)");
+            // The numbers there may stand for other runs here; its uid tells a run, or the moment it started.
             QSet<QString> here;
             QSqlQuery query = run(connection_, "SELECT uid FROM main.recording");
             while (query.next()) here.insert(query.value(0).toString());

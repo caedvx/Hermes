@@ -716,6 +716,26 @@ TEST_CASE("a backup brings the settings back, but not a rest that was running") 
     CHECK(fresh.setting("ended_session", 0) == 222);
 }
 
+TEST_CASE("a backup neither turns sharing on nor forgets what was taken back") {
+    QTemporaryDir dir;
+    const QString backup = dir.filePath("backup.db");
+    {
+        GymStore store(dir.filePath("gym.db"));
+        store.set("friends_share_all", 1);
+        store.set("friends_cut_due", 1);
+        store.set("friends_withdrawn/a", 0);
+        store.set("friends_withdrawn/b", 1);
+        store.copyTo(backup);
+    }
+    GymStore store(dir.filePath("new.db"));
+    store.set("friends_withdrawn/a", 1);
+    store.replaceFrom(backup);
+    CHECK(store.setting("friends_share_all", 0) == 0);
+    CHECK(store.setting("friends_cut_due", 0) == 0);
+    CHECK(store.setting("friends_withdrawn/a", 0) == 1);
+    CHECK(store.setting("friends_withdrawn/b", 0) == 1);
+}
+
 TEST_CASE("a backup never makes the cut around shared routes smaller") {
     const char* cut = "friends_home_cut";
     const auto restored = [&](std::optional<int> phone, std::optional<int> saved) {

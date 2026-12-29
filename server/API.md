@@ -13,6 +13,7 @@ Only you and your friends see what you share. Every read checks that again, so a
 | `POST /v1/friends` | `{code}` | `{friend: person}`, friends both ways at once; 404 `code`, 409 `self`; again is no error; 403 `name` without a name of your own; at most 100 friends, else 409 `full`; at most 20 tries an hour |
 | `DELETE /v1/friends/:id` | | 204, both ways; the asker gets a new code, so the old one does not let the friend back in |
 | `GET /v1/feed?before=<startMs>` | | `{sessions: [session], more}`: yours and your friends', newest start first, 20 at a time |
+| `GET /v1/sessions` | | `{sessions: [{uid, start}]}`: all of your own, newest start first |
 | `PUT /v1/sessions/:uid` | session body below | 204; the same uid again replaces it, claps and comments stay; 403 `name` without a name; 409 `taken` when the uid is someone else's |
 | `DELETE /v1/sessions/:uid` | | 204, with its claps and comments; also when it is not there |
 | `PUT` / `DELETE /v1/sessions/:uid/clap` | | 204 |

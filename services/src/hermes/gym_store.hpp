@@ -80,6 +80,9 @@ using GymSets = std::map<int, GymSet>;
 /// The day a session belongs to, as "2026-12-28". A day lasts until four in the morning.
 QString gymDay(const QDateTime& now);
 
+/// Nothing for a warm-up, nor for a machine whose weight helps.
+std::int64_t liftedGrams(const QString& exercise, const GymSet& set);
+
 /// The workouts and every set done. Every change is its own commit.
 /// Throws std::runtime_error when the database refuses.
 class GymStore {
@@ -126,6 +129,8 @@ public:
     std::int64_t startedMs(const QString& day) const;
     /// When its last one was; 0 when unknown.
     std::int64_t endedMs(const QString& day) const;
+    /// Between the two; 0 when unknown or so long that they were no single session.
+    std::int64_t activeMs(const QString& day) const;
     /// The last day any exercise of the workout was done; empty when never.
     QString lastDay(std::int64_t workout) const;
     /// Sets each muscle worked from that day on. Assisting counts half.

@@ -41,6 +41,8 @@ struct Server {
     std::vector<Asked> all;
     std::map<QString, std::deque<Reply>> once;
     std::map<QString, Reply> usual;
+    /// The member's own sessions it has, by uid, and when each started.
+    std::map<QString, qint64> mine;
     QList<QByteArray> tokens;
 
     Server() {
@@ -76,6 +78,17 @@ struct Server {
         if (auto& list = once[what]; !list.empty()) {
             reply = list.front();
             list.pop_front();
+        }
+        static const QString ONE = QStringLiteral("/v1/sessions/");
+        const QString uid = QString::fromUtf8(words[1]).mid(ONE.size());
+        if (words[1].startsWith("/v1/sessions/") && !uid.contains('/') && reply.status == 204) {
+            if (words[0] == "PUT") mine[uid] = all.back().body["start"].toInteger();
+            else mine.erase(uid);
+        }
+        if (what == "GET /v1/sessions" && !usual.contains(what)) {
+            QJsonArray list;
+            for (const auto& [each, start] : mine) list.append(QJsonObject{{"uid", each}, {"start", start}});
+            reply.body = QJsonDocument(QJsonObject{{"sessions", list}}).toJson();
         }
         const auto send = [socket, reply] {
             if (!reply.lost)
@@ -236,7 +249,7 @@ TEST_CASE("one part that fails or makes no sense leaves the rest and what was th
     CHECK(setup.friends->busy());
     wait([&] { return !setup.friends->busy(); });
     CHECK(setup.server.count("GET /v1/feed") == 1);
-    CHECK(setup.server.all.size() == 6);
+    CHECK(setup.server.all.size() == 7);
     CHECK(setup.friends->name() == "Ada B");
     CHECK(setup.friends->friends().size() == 2);
     CHECK(setup.friends->feed().size() == 2);
@@ -792,11 +805,13 @@ TEST_CASE("sessions of mine are known as shared from the feed, and gone when ano
     Setup setup;
     const QByteArray before = setup.server.usual["GET /v1/feed"].body;
     setup.server.usual["GET /v1/feed"].body = R"({"sessions":[)" + session("mine-1", 1, 3000) + "," + session("bo-1", 2, 2000) + R"(],"more":false})";
+    setup.server.mine["mine-1"] = 3000;
     setup.loaded();
     CHECK(setup.friends->state("mine-1") == ShareState::Shared);
     CHECK(setup.friends->feed()[0].who == Friend{1, "Ada", true});
     CHECK(setup.friends->state("bo-1") == ShareState::Private);
     setup.server.usual["GET /v1/feed"].body = before;
+    setup.server.mine.clear();
     setup.refresh();
     CHECK(setup.friends->state("mine-1") == ShareState::Private);
 }
@@ -948,6 +963,7 @@ TEST_CASE("catching up sends what was changed here and takes back what was delet
 TEST_CASE("sessions this phone does not have are never taken back") {
     Setup setup;
     setup.server.usual["GET /v1/feed"].body = R"({"sessions":[)" + session("run-uid-0000000001", 1, 3000) + "," + session("gym-uid-0000000001", 1, 2000) + R"(],"more":false})";
+    setup.server.mine = {{"run-uid-0000000001", 3000}, {"gym-uid-0000000001", 2000}};
     setup.loaded();
     setup.friends->catchUp();
     pass(30);
@@ -988,4 +1004,105 @@ TEST_CASE("many changes at once are caught up with twenty at a time") {
     CHECK(next() == 20);
     CHECK(next() == 5);
     CHECK(next() == 0);
+}
+
+TEST_CASE("after signing in again every session of mine is known, however far back") {
+    Setup setup;
+    const std::int64_t start = 1'766'500'000'000;
+    const std::vector<Fix> fixes = outAndBack(start, 1500);
+    const std::int64_t id = setup.runs.add({.startMs = start, .uid = "run-uid-0000000001"}, fixes);
+    setup.runs.add({.startMs = start + 9'000'000, .uid = "run-uid-0000000002"}, outAndBack(start + 9'000'000, 600));
+    // Not on the first page of the feed.
+    setup.server.mine["run-uid-0000000001"] = start;
+    const QString run = "/v1/sessions/run-uid-0000000001";
+    CHECK(setup.friends->state("run-uid-0000000001") == ShareState::Unknown);
+    SECTION("shown as shared") {
+        setup.loaded();
+        CHECK(setup.friends->state("run-uid-0000000001") == ShareState::Shared);
+        CHECK(setup.friends->state("run-uid-0000000002") == ShareState::Private);
+        setup.offline();
+        setup.start();
+        CHECK(setup.friends->state("run-uid-0000000002") == ShareState::Private);
+    }
+    SECTION("a larger cut chosen before that is known reaches it, and only it") {
+        setup.friends->setHomeCut(500);
+        setup.refresh();
+        wait([&] { return !setup.server.changes().isEmpty(); });
+        pass(30);
+        CHECK(setup.server.changes() == QStringList{"PUT " + run});
+        CHECK(nearestTo(fixes.front(), setup.server.last("PUT " + run)) >= 500);
+        setup.server.all.clear();
+        setup.refresh();
+        pass(30);
+        CHECK(setup.server.changes().isEmpty());
+    }
+    SECTION("one removed before that is known is taken back") {
+        setup.runs.remove(id);
+        setup.refresh();
+        wait([&] { return !setup.server.changes().isEmpty(); });
+        CHECK(setup.server.changes() == QStringList{"DELETE " + run});
+    }
+    SECTION("one whose taking back was lost with the sign-in") {
+        setup.loaded();
+        setup.offline();
+        setup.friends->unshare("run-uid-0000000001");
+        setup.account->signOut();
+        setup.signIn("a@example.com");
+        setup.online();
+        setup.start();
+        setup.refresh();
+        wait([&] { return !setup.server.changes().isEmpty(); });
+        CHECK(setup.server.changes() == QStringList{"DELETE " + run});
+    }
+}
+
+TEST_CASE("sharing everything shares what just ended, but nothing that was taken back") {
+    Setup setup;
+    setup.loaded();
+    setup.train();
+    const std::int64_t start = 1'766'500'000'000;
+    const std::int64_t id = setup.runs.add({.startMs = start, .uid = "run-uid-0000000001"}, outAndBack(start, 600));
+    const QString uid = setup.gym.uid(DAY);
+    setup.friends->dayEnded(DAY);
+    setup.friends->runEnded(id);
+    pass(30);
+    CHECK(setup.server.changes().isEmpty());
+    setup.friends->setShareAll(true);
+    setup.friends->dayEnded(DAY);
+    setup.friends->runEnded(id);
+    wait([&] { return setup.server.mine.size() == 2; });
+    setup.friends->unshare(uid);
+    setup.friends->unshare("run-uid-0000000001");
+    wait([&] { return setup.server.mine.empty(); });
+    // Its last answer is still on its way.
+    pass(30);
+    setup.server.all.clear();
+    setup.start();
+    setup.gym.save(DAY, 1, 1, {80'000, 9});
+    setup.friends->dayEnded(DAY);
+    setup.friends->runEnded(id);
+    setup.friends->catchUp();
+    pass(30);
+    CHECK(setup.server.changes() == QStringList());
+    // By hand it counts again.
+    setup.friends->shareDay(DAY);
+    wait([&] { return setup.friends->state(uid) == ShareState::Shared; });
+    setup.gym.save(DAY, 1, 2, {80'000, 9});
+    setup.friends->dayEnded(DAY);
+    wait([&] { return setup.server.count("PUT /v1/sessions/" + uid) == 2; });
+}
+
+TEST_CASE("a day with hours in between has no length, and help from a machine is no weight lifted") {
+    Setup setup;
+    setup.loaded();
+    const std::int64_t workout = setup.gym.workouts().front().id;
+    const std::int64_t helped = setup.gym.addExercise(workout, "Assisted Pull Up Machine");
+    setup.gym.save(DAY, 1, 1, {80'000, 8}, 1'766'570'000'000);
+    setup.gym.save(DAY, helped, 1, {40'000, 10}, 1'766'570'000'000 + 10 * 3'600'000LL);
+    setup.friends->shareDay(DAY);
+    const QString what = "PUT /v1/sessions/" + setup.gym.uid(DAY);
+    wait([&] { return setup.server.count(what) == 1; });
+    CHECK(setup.server.last(what)["active"] == 0);
+    CHECK(setup.server.last(what)["grams"] == 640'000);
+    CHECK(setup.server.last(what)["sets"] == 2);
 }

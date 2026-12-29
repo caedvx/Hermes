@@ -248,3 +248,14 @@ test('a removed friend loses sight of everything, both ways', async () => {
   // One's own words can always be taken back.
   assert.deepEqual(await bo.ask('DELETE /v1/comments/1'), done);
 });
+
+test('a member lists all of their own sessions, and nobody else\'s', async () => {
+  const { four } = setup();
+  const { ann, bo } = await four();
+  await ann.ask(`PUT /v1/sessions/${uid(1)}`, session({ start: 1000 }));
+  await ann.ask(`PUT /v1/sessions/${uid(2)}`, session({ start: 2000 }));
+  await bo.ask(`PUT /v1/sessions/${uid(3)}`, session({ start: 3000 }));
+  assert.deepEqual(await ann.ask('GET /v1/sessions'), [200, { sessions: [{ uid: uid(2), start: 2000 }, { uid: uid(1), start: 1000 }] }]);
+  await ann.ask(`DELETE /v1/sessions/${uid(2)}`);
+  assert.deepEqual(await ann.ask('GET /v1/sessions'), [200, { sessions: [{ uid: uid(1), start: 1000 }] }]);
+});
