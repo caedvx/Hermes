@@ -32,7 +32,13 @@ database_name = "hermes"
 database_id = "854c385a-a497-4d0a-95a6-ba11de6612a7"
 migrations_dir = "migrations"
 
+# Requests a minute from one address: signing in, and everything else, which sends one for each shared session.
 [[ratelimits]]
 name = "LIMIT"
 namespace_id = "8790"
 simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "LIMIT_MEMBERS"
+namespace_id = "8791"
+simple = { limit = 300, period = 60 }

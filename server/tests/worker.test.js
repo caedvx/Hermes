@@ -1,52 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { most, read } from '../src/coach.js';
 import { EVIDENCE } from '../src/evidence.js';
-import { handle, readEmail, tidy } from '../src/worker.js';
-
-/** The part of D1 the server uses, on a real SQLite. */
-function database() {
-  const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../migrations/0001_accounts.sql', import.meta.url), 'utf8'));
-  const prepare = (sql, values = []) => ({
-    bind: (...next) => prepare(sql, next),
-    first: async () => db.prepare(sql).get(...values) ?? null,
-    run: async () => void db.prepare(sql).run(...values),
-  });
-  return { prepare, batch: async all => { for (const each of all) await each.run(); }, raw: db };
-}
-
-const NOW = Date.UTC(2026, 11, 28, 18);
-const MINUTE = 60_000;
-
-function setup(extra = {}) {
-  const mails = [];
-  const env = {
-    DB: database(), CODE_SECRET: 'pepper', SENDER: 'code@example.com', OPENAI_KEY: 'sk-central',
-    MICROS_EACH: '500000', MICROS_ALL: '5000000',
-    LIMIT: { limit: async () => ({ success: true }) },
-    EMAIL: { send: async mail => void mails.push(mail) },
-    ...extra,
-  };
-  const call = async (route, { body, token, now = NOW, fetcher } = {}) => {
-    const [method, path] = route.split(' ');
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const response = await handle(new Request(`https://x${path}`, { method, headers, body: body && JSON.stringify(body) }), env, now, fetcher);
-    const text = await response.text();
-    return { status: response.status, body: text ? JSON.parse(text) : null };
-  };
-  const code = () => mails.at(-1).subject.slice(0, 6);
-  const signIn = async (email = 'a@example.com', now = NOW) => {
-    assert.equal((await call('POST /v1/code', { body: { email }, now })).status, 204);
-    return (await call('POST /v1/session', { body: { email, code: code() }, now })).body.token;
-  };
-  const premium = email => env.DB.raw.prepare('UPDATE account SET premium_until = ? WHERE email = ?').run(NOW + 1e10, email);
-  const spent = account => env.DB.raw.prepare('SELECT micros FROM spending WHERE account = ?').get(account)?.micros ?? 0;
-  return { env, mails, call, code, signIn, premium, spent };
-}
+import { readEmail, tidy } from '../src/worker.js';
+import { DAY, MINUTE, NOW, setup } from './setup.js';
 
 const question = { log: 'Today is 2026-12-28.', turns: [{ mine: true, text: 'What now?' }] };
 const reply = (answer, usage = { input_tokens: 2000, output_tokens: 100 }) => async () =>
@@ -228,4 +186,26 @@ test('tidying drops only what is over', async () => {
   assert.equal(env.DB.raw.prepare('SELECT COUNT(*) n FROM code').get().n, 0);
   assert.equal(env.DB.raw.prepare('SELECT COUNT(*) n FROM tally').get().n, 0);
   assert.equal((await call('GET /v1/me', { token })).status, 200);
+});
+
+test('a sign-in lasts a year from its last use, written down once a day', async () => {
+  const { env, call, signIn } = setup();
+  const token = await signIn();
+  const until = () => env.DB.raw.prepare('SELECT until FROM session').get().until;
+  const use = async now => (await call('GET /v1/me', { token, now })).status;
+  assert.equal(await use(NOW + DAY - 1), 200);
+  assert.equal(until(), NOW + 365 * DAY);
+  assert.equal(await use(NOW + 300 * DAY), 200);
+  assert.equal(until(), NOW + 665 * DAY);
+  assert.equal(await use(NOW + 600 * DAY), 200);
+  assert.equal(await use(NOW + 965 * DAY), 401);
+});
+
+test('signing in and everything else are counted apart', async () => {
+  const { call } = setup({ LIMIT: { limit: async () => ({ success: false }) } });
+  assert.equal((await call('POST /v1/code', { body: { email: 'a@example.com' } })).status, 429);
+  assert.equal((await call('GET /v1/me')).status, 401);
+  const busy = setup({ LIMIT_MEMBERS: { limit: async () => ({ success: false }) } });
+  const token = await busy.signIn();
+  assert.equal((await busy.call('GET /v1/me', { token })).status, 429);
 });

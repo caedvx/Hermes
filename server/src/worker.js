@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import * as coach from './coach.js';
+import { DAY, HOUR, MINUTE, allow, no, readBody, say } from './common.js';
+import * as friends from './friends.js';
+import * as sessions from './sessions.js';
+import * as together from './together.js';
 
-const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const CODE_LIFE = 10 * MINUTE;
 const TRIES = 5;
 const SESSION_LIFE = 365 * DAY;
 const CODES_AN_HOUR = 3, CODES_A_DAY = 10, MAILS_A_DAY = 200;
-const BYTES = 100_000;
+const BYTES = 100_000, SHARED_BYTES = 60_000;
 
-const say = (status, body) => new Response(body === undefined ? null : JSON.stringify(body), {
-  status,
-  headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
-});
-const no = (status, error) => say(status, { error });
 const month = now => new Date(now).toISOString().slice(0, 7);
 const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
 const digest = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
@@ -36,16 +34,6 @@ export function readEmail(value) {
   if (typeof value !== 'string') return null;
   const email = value.trim().toLowerCase();
   return email.length <= 254 && /^[a-z0-9.!#$%&*+/=?^_{|}~-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(email) ? email : null;
-}
-
-/** Counts one more, unless `most` of them were done in this window already. */
-async function allow(db, what, span, most, now) {
-  const slot = Math.floor(now / span);
-  const row = await db.prepare(
-    `INSERT INTO tally(what, slot, until, count) VALUES(?1, ?2, ?3, 1)
-     ON CONFLICT(what, slot) DO UPDATE SET count = count + 1 WHERE count < ?4 RETURNING count`)
-    .bind(what, slot, (slot + 1) * span, most).first();
-  return row !== null;
 }
 
 async function sendCode(body, env, now) {
@@ -95,9 +83,13 @@ async function whoIs(request, env, now) {
   if (!token) return null;
   const hash = await digest(token);
   const row = await env.DB.prepare(
-    'SELECT account.id, account.email, account.premium_until FROM session JOIN account ON account.id = session.account WHERE hash = ? AND until > ?')
+    `SELECT account.id, account.email, account.premium_until, account.name, account.code, session.until
+     FROM session JOIN account ON account.id = session.account WHERE hash = ? AND until > ?`)
     .bind(hash, now).first();
-  return row && { id: row.id, email: row.email, premium: row.premium_until > now, session: hash };
+  if (!row) return null;
+  if (row.until <= now + SESSION_LIFE - DAY)
+    await env.DB.prepare('UPDATE session SET until = ? WHERE hash = ?').bind(now + SESSION_LIFE, hash).run();
+  return { id: row.id, email: row.email, premium: row.premium_until > now, name: row.name, code: row.code, session: hash };
 }
 
 /** Adds to what an account has spent this month; false, and nothing added, when that would pass the limit. */
@@ -131,27 +123,34 @@ async function askCoach(body, who, env, now, fetcher) {
   return answer ? say(200, answer) : no(502, 'coach');
 }
 
-async function readBody(request) {
-  if (Number(request.headers.get('Content-Length')) > BYTES) return null;
-  const text = await request.text();
-  if (text.length > BYTES) return null;
-  try { return JSON.parse(text); } catch { return null; }
+const members = [...friends.routes, ...sessions.routes, ...together.routes].map(([route, answer, read]) =>
+  ({ path: new RegExp(`^${route.replace(/:\w+/g, '([^/]+)')}$`), answer, read }));
+
+async function askMembers(route, request, url, env, now) {
+  const found = members.find(each => each.path.test(route));
+  if (!found) return no(404, 'route');
+  const who = await whoIs(request, env, now);
+  if (!who) return no(401, 'session');
+  const body = found.read?.(await readBody(request, SHARED_BYTES));
+  if (found.read && body === undefined) return no(400, 'body');
+  return found.answer({ db: env.DB, who, body, now, url }, ...route.match(found.path).slice(1));
 }
 
 export async function handle(request, env, now = Date.now(), fetcher = fetch) {
-  const route = `${request.method} ${new URL(request.url).pathname}`;
+  const url = new URL(request.url);
+  const route = `${request.method} ${url.pathname}`;
   if (route === 'GET /') return say(200, { hermes: 'server' });
-  const { success } = await env.LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'none' });
+  const signingIn = route === 'POST /v1/code' || route === 'POST /v1/session';
+  const { success } = await (signingIn ? env.LIMIT : env.LIMIT_MEMBERS).limit({ key: request.headers.get('CF-Connecting-IP') ?? 'none' });
   if (!success) return no(429, 'wait');
-  if (route === 'POST /v1/code') return sendCode(await readBody(request), env, now);
-  if (route === 'POST /v1/session') return signIn(await readBody(request), env, now);
+  if (route === 'POST /v1/code') return sendCode(await readBody(request, BYTES), env, now);
+  if (route === 'POST /v1/session') return signIn(await readBody(request, BYTES), env, now);
 
-  const known = ['GET /v1/me', 'DELETE /v1/session', 'DELETE /v1/account', 'POST /v1/coach'];
-  if (!known.includes(route)) return no(404, 'route');
+  const known = ['DELETE /v1/session', 'DELETE /v1/account', 'POST /v1/coach'];
+  if (!known.includes(route)) return askMembers(route, request, url, env, now);
   const who = await whoIs(request, env, now);
   if (!who) return no(401, 'session');
-  if (route === 'GET /v1/me') return say(200, { email: who.email, premium: who.premium });
-  if (route === 'POST /v1/coach') return askCoach(await readBody(request), who, env, now, fetcher);
+  if (route === 'POST /v1/coach') return askCoach(await readBody(request, BYTES), who, env, now, fetcher);
   if (route === 'DELETE /v1/session') {
     await env.DB.prepare('DELETE FROM session WHERE hash = ?').bind(who.session).run();
   } else {
@@ -159,19 +158,22 @@ export async function handle(request, env, now = Date.now(), fetcher = fetch) {
       env.DB.prepare('DELETE FROM session WHERE account = ?').bind(who.id),
       env.DB.prepare('DELETE FROM spending WHERE account = ?').bind(who.id),
       env.DB.prepare('DELETE FROM code WHERE email = ?').bind(who.email),
+      env.DB.prepare('DELETE FROM tally WHERE what = ?').bind(`join ${who.id}`),
+      // Everything shared, written, made and joined refers to the account and goes with it.
       env.DB.prepare('DELETE FROM account WHERE id = ?').bind(who.id),
     ]);
   }
   return say(204);
 }
 
-/** Old codes, sessions and counts, and spending from before last month. */
+/** Old codes, sign-ins and counts, spending from before last month, and what is over. */
 export async function tidy(env, now = Date.now()) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM code WHERE until <= ?').bind(now),
     env.DB.prepare('DELETE FROM session WHERE until <= ?').bind(now),
     env.DB.prepare('DELETE FROM tally WHERE until <= ?').bind(now),
     env.DB.prepare('DELETE FROM spending WHERE month < ?').bind(month(now - 35 * DAY)),
+    ...together.over(env.DB, now),
   ]);
 }
 
