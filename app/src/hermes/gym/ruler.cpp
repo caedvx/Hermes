@@ -2,8 +2,10 @@
 #include "hermes/gym/ruler.hpp"
 
 #include "hermes/gym/format.hpp"
+#include "hermes/gym/units.hpp"
 #include "hermes/ui/anim/tween.hpp"
 #include "hermes/ui/scene/rounded_rect.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QMouseEvent>
@@ -22,6 +24,9 @@ constexpr double SLOP = 5;
 constexpr double NEEDLE = 40;
 /// In steps: a weight in whole grams lies this near its step in pounds.
 constexpr double NEAR = 1e-3;
+constexpr double WORDS = 40;
+/// The height of a line of its small text.
+double line(double px) { return 22 * type::sized(px) / px; }
 }  // namespace
 
 Ruler::Ruler(const Scale& scale, QQuickItem* parent)
@@ -37,7 +42,17 @@ Ruler::Ruler(const Scale& scale, QQuickItem* parent)
     needle_->setColor(colors::Ink);
     needle_->setRadius(2);
     needle_->setSize(QSizeF(4, NEEDLE));
+    speak(this, [this] {
+        return Speech{.role = QAccessible::Slider, .value = words(), .step = [this](int by) { stepBy(by); }};
+    });
 }
+
+QString Ruler::words() const {
+    if (scale_.time) return clock(static_cast<int>(value_));
+    return scale_.unit > 1 ? weightText(std::llround(value_)) : QString::number(value_);
+}
+
+double Ruler::high() { return WORDS + line(15) + line(13); }
 
 void Ruler::setMark(std::optional<double> mark) {
     mark_ = mark;
@@ -71,9 +86,13 @@ void Ruler::slideBy(double pixels) {
 void Ruler::tapAt(double x) {
     const double off = x - width() / 2;
     if (std::abs(off) < 12) return;
+    stepBy(off > 0 ? 1 : -1);
+}
+
+void Ruler::stepBy(int way) {
     // From between two steps to the next one that way.
     const double steps = value_ / scale_.step;
-    const double next = off > 0 ? std::floor(steps + NEAR) + 1 : std::ceil(steps - NEAR) - 1;
+    const double next = way > 0 ? std::floor(steps + NEAR) + 1 : std::ceil(steps - NEAR) - 1;
     choose(std::clamp(next * scale_.step, scale_.least, scale_.most));
     letGo();
 }
@@ -131,7 +150,7 @@ void Ruler::paint(QPainter* painter) {
         painter->drawRoundedRect(QRectF(x(value) - 1, 2, 2, written ? 31 : 19), 1, 1);
         if (!written) continue;
         painter->setPen(colors::Ink3);
-        painter->drawText(QRectF(x(value) - 40, 40, 80, 22), Qt::AlignHCenter | Qt::AlignTop, scale_.time ? clock(static_cast<int>(value)) : QString::number(value / scale_.unit));
+        painter->drawText(QRectF(x(value) - 60, WORDS, 120, line(15)), Qt::AlignHCenter | Qt::AlignTop, scale_.time ? clock(static_cast<int>(value)) : QString::number(value / scale_.unit));
     }
     if (mark_) {
         painter->setPen(Qt::NoPen);
@@ -139,7 +158,7 @@ void Ruler::paint(QPainter* painter) {
         painter->drawRoundedRect(QRectF(x(*mark_) - 1.5, 2, 3, 38), 1.5, 1.5);
         painter->setPen(colors::Ink2);
         painter->setFont(type::text(13, QFont::DemiBold));
-        painter->drawText(QRectF(x(*mark_) - 60, 62, 120, 20), Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("Last time"));
+        painter->drawText(QRectF(x(*mark_) - 100, WORDS + line(15), 200, line(13)), Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("Last time"));
     }
     QLinearGradient fade(0, 0, width(), 0);
     fade.setColorAt(0, Qt::transparent);

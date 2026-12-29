@@ -20,6 +20,8 @@ public:
     /// Without a signal.
     void setOn(bool on);
     static constexpr double HIGH = 56;
+    /// HIGH, or more where larger text needs it.
+    double tall(double width);
 
 signals:
     void switched(bool on);

@@ -3,10 +3,12 @@
 
 #include "hermes/gym/parts.hpp"
 #include "hermes/ui/scene/scroll_view.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QTimer>
 
+#include <algorithm>
 #include <utility>
 
 namespace hermes::friends {
@@ -28,6 +30,7 @@ TabPage::TabPage(Tab tab, QQuickItem* parent)
       people_(new gym::Key(gym::Sign::Friends, false, this)),
       tabs_(new gym::Segments({QStringLiteral("Feed"), QStringLiteral("7 days"), QStringLiteral("Plans")}, this)),
       late_(new QTimer(this)) {
+    speakAsHeading(title_);
     people_->setBare();
     connect(people_, &gym::Key::struck, this, &TabPage::openPeople);
     tabs_->select(static_cast<int>(tab));
@@ -75,13 +78,15 @@ double TabPage::lay(double width) {
 
 void TabPage::geometryChange(const QRectF& next, const QRectF& previous) {
     title_->setPosition(QPointF(touch::GUTTER, TOP));
+    const double tabs = type::scale() <= 1 ? TABS : std::max(TABS, TOP + title_->implicitHeight() + 6);
     people_->setSize(QSizeF(touch::TARGET, touch::TARGET));
     // The sign, not the key around it, ends with the column.
     people_->setPosition(QPointF(next.width() - touch::GUTTER - touch::TARGET + 15, TOP + (title_->implicitHeight() - touch::TARGET) / 2));
-    news_->setPosition(QPointF(people_->x() - news_->implicitWidth() - 4, TOP + (title_->implicitHeight() - news_->implicitHeight()) / 2 + 1));
-    tabs_->setPosition(QPointF(touch::GUTTER, TABS));
+    if (type::scale() > 1) news_->setWidth(std::min(news_->implicitWidth(), std::max(1.0, people_->x() - title_->x() - title_->implicitWidth() - 14)));
+    news_->setPosition(QPointF(people_->x() - (news_->width() > 0 ? news_->width() : news_->implicitWidth()) - 4, TOP + (title_->implicitHeight() - news_->implicitHeight()) / 2 + 1));
+    tabs_->setPosition(QPointF(touch::GUTTER, tabs));
     tabs_->setSize(QSizeF(std::max(0.0, next.width() - 2 * touch::GUTTER), TAB));
-    setPinned(TABS + TAB + 8 - TOP);
+    setPinned(tabs + TAB + 8 - TOP);
     StackPage::geometryChange(next, previous);
 }
 

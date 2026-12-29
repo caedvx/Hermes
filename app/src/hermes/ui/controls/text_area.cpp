@@ -2,6 +2,7 @@
 #include "hermes/ui/controls/text_area.hpp"
 
 #include "hermes/ui/scene/rounded_rect.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
@@ -48,6 +49,9 @@ TextArea::TextArea(const QString& hint, int most, QQuickItem* parent)
         ground_->setBorder(focused ? colors::Ink : colors::Edge, focused ? 2 : 1);
         emit focusChanged(focused);
     });
+    speak(this, [this] {
+        return Speech{.name = hint_->text(), .role = QAccessible::EditableText, .value = text(), .press = [this] { focusField(); }};
+    });
 }
 
 QString TextArea::text() const { return input_->text(); }
@@ -58,12 +62,13 @@ bool TextArea::focused() const { return input_->hasActiveFocus(); }
 
 double TextArea::wrap(double width) {
     input_->setWidth(width);
-    return std::max(LEAST, input_->implicitHeight());
+    return std::max(type::high(LEAST), input_->implicitHeight());
 }
 
 void TextArea::geometryChange(const QRectF& next, const QRectF& previous) {
     QQuickItem::geometryChange(next, previous);
     ground_->setSize(next.size());
+    hint_->setWidth(next.width() - 2 * PAD);
     input_->setSize(next.size());
 }
 

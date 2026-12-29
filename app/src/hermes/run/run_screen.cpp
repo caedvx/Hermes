@@ -12,6 +12,7 @@
 #include "hermes/run/records.hpp"
 #include "hermes/run/run_page.hpp"
 #include "hermes/ui/controls/button.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QDateTime>
@@ -109,6 +110,9 @@ RunScreen::RunScreen(FixStore& store, Recorder& recorder, QQuickItem* parent)
     panel_->setRadius(ROUND);
     for (Fact& each : facts_)
         each = {new Text({}, type::text(27, QFont::Bold), colors::Ink, panel_), new Text({}, type::text(14), colors::Ink3, panel_)};
+    for (const Fact& each : facts_) speakTogether({each.value, each.name});
+    speakTogether({big_, unit_});
+    speakAsHeading(title_);
 
     map_->setStyle(colors::light() ? map::MapStyle::Day : map::MapStyle::Night);
     connect(sports_, &gym::Segments::chosen, this, [this](int index) { choose(static_cast<Sport>(index)); });
@@ -353,6 +357,7 @@ void RunScreen::openPage(const Recording& run) {
     closePage();
     page_ = new RunPage(store_, run, sportName(run.sport), this);
     page_->setZ(1);
+    coverOthers(page_);
     page_->setSize(size());
     connect(page_, &gym::Page::back, this, &RunScreen::closePage);
 }
@@ -390,6 +395,11 @@ void RunScreen::place() {
         title_->setPosition(QPointF(left, y));
         week_->setPosition(QPointF(left + wide - week_->implicitWidth(), y + title_->implicitHeight() - week_->implicitHeight() - 5));
         when_->setPosition(QPointF(left, y + title_->implicitHeight() + 1));
+        const bool room = type::scale() <= 1 || title_->implicitWidth() + 12 + week_->implicitWidth() <= wide;
+        if (!room) {
+            week_->setPosition(QPointF(left, when_->y() + when_->fit(wide)));
+            y += week_->implicitHeight();
+        }
         y += title_->implicitHeight() + (when_->text().isEmpty() ? 12 : when_->implicitHeight() + 16);
     }
     if (!message_.isEmpty()) {
@@ -398,7 +408,7 @@ void RunScreen::place() {
     }
     if (big_->isVisible()) {
         const double size = gym::fitted(big_->text(), wide - unit_->implicitWidth() - 10, height() < 700 ? 92 : 112, 60);
-        big_->setFont(type::text(size, QFont::Bold));
+        big_->setFont(type::exact(size, QFont::Bold));
         // Its line is taller than its figures; only those need room.
         const double air = big_->implicitHeight() * 0.13;
         big_->setPosition(QPointF(left - size * 0.05, y - air));
@@ -418,14 +428,23 @@ void RunScreen::place() {
         }
         if (next - 16 <= wide) break;
     }
+    double names = facts_[0].name->implicitHeight();
+    // Enlarged, each has a third of its own.
+    const double third = (wide - 24) / 3;
+    for (std::size_t i = 0; type::scale() > 1 && i < facts_.size(); ++i) {
+        at[i] = static_cast<double>(i) * (third + 12);
+        facts_[i].value->setFont(type::exact(std::min({gym::fitted(facts_[0].value->text(), third, 27, 16), gym::fitted(facts_[1].value->text(), third, 27, 16),
+                                                       gym::fitted(facts_[2].value->text(), third, 27, 16)}), QFont::Bold));
+        names = std::max(names, facts_[i].name->fit(third, 2));
+    }
     for (std::size_t i = 0; i < facts_.size(); ++i) {
         facts_[i].value->setVisible(told);
         facts_[i].name->setVisible(told);
-        facts_[i].name->setWidth(std::max(1.0, wide - at[i]));
+        if (type::scale() <= 1) facts_[i].name->setWidth(std::max(1.0, wide - at[i]));
         facts_[i].value->setPosition(QPointF(left + at[i], y));
         facts_[i].name->setPosition(QPointF(left + at[i], y + facts_[i].value->implicitHeight() - 1));
     }
-    if (told) y += facts_[0].value->implicitHeight() + facts_[0].name->implicitHeight() + 22;
+    if (told) y += facts_[0].value->implicitHeight() + names + 22;
     else if (!big_->isVisible() && message_.isEmpty()) y += 6;
 
     if (sports_->isVisible()) {
@@ -452,7 +471,8 @@ void RunScreen::place() {
         row({{primary_, 1.2}, {second_, 1}});
         row({{finish_, 1}});
     } else {
-        row({{primary_, 1.05}, {finish_, 1}});
+        // Enlarged, the longer words get the larger share.
+        row({{primary_, 1.05}, {finish_, type::scale() <= 1 ? 1 : 1.3}});
     }
     y += FOOT - 12;
 
@@ -462,14 +482,17 @@ void RunScreen::place() {
     panel_->setSize(QSizeF(width() + 2, y + ROUND));
     map_->setSize(QSizeF(width(), top + ROUND));
     glow_->setSize(QSizeF(width(), top + ROUND));
-    empty_->setPosition(QPointF((width() - empty_->implicitWidth()) / 2, top - empty_->implicitHeight() - 18));
+    empty_->fit(wide);
+    empty_->setPosition(QPointF((width() - std::min(wide, empty_->implicitWidth())) / 2, top - empty_->implicitHeight() - 18));
     const double tall = std::max(0.0, top - empty_->implicitHeight() - 58);
     figure_->setSize(QSizeF(tall * gym::FIGURE_WIDE / gym::FIGURE_HIGH, tall));
     figure_->setPosition(QPointF((width() - figure_->width()) / 2, 22));
     credit_->setPosition(QPointF(width() - credit_->implicitWidth() - 12, top - credit_->implicitHeight() - 8));
-    badgeGround_->setSize(QSizeF(badge_->implicitWidth() + 28, 36));
+    const double said = std::min(badge_->implicitWidth(), width() - 48);
+    const double badge = std::max(36.0, badge_->fit(said, 2) + 14);
+    badgeGround_->setSize(QSizeF(said + 28, badge));
     badgeGround_->setPosition(QPointF((width() - badgeGround_->width()) / 2, 14));
-    badge_->setPosition(QPointF(14, (36 - badge_->implicitHeight()) / 2));
+    badge_->setPosition(QPointF(14, (badge - badge_->implicitHeight()) / 2));
     aim_->setVisible(recorder_.active() && !following_);
     aim_->setSize(QSizeF(touch::TARGET, touch::TARGET));
     aim_->setPosition(QPointF(width() - touch::TARGET - 12, top - touch::TARGET - 34));

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "look.hpp"
+#include "voice.hpp"
+
 #include "hermes/coach.hpp"
 #include "hermes/gym/coach_page.hpp"
 #include "hermes/gym/day_page.hpp"
@@ -15,6 +18,7 @@
 #include "hermes/gym_store.hpp"
 #include "hermes/rest_timer.hpp"
 #include "hermes/gym/parts.hpp"
+#include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/controls/text_area.hpp"
 #include "hermes/ui/controls/text_field.hpp"
 #include "hermes/ui/theme/theme.hpp"
@@ -497,6 +501,157 @@ TEST_CASE("every half pound reads back as it was typed") {
     CHECK(parseWeight("62,5") == parseWeight("62.5"));
     CHECK_FALSE(parseWeight("heavy").has_value());
     CHECK_FALSE(parseWeight("-5").has_value());
+}
+
+TEST_CASE("large text cuts nothing and covers nothing in the gym part") {
+    atEveryScale([](double scale, const QSizeF& size) {
+        QQuickWindow window;
+        Gym gym;
+        gym.screen.setParentItem(window.contentItem());
+        gym.screen.setSize(size);
+        for (int number = 1; number <= 3; ++number)
+            for (const char* day : {"2026-12-20", "2026-12-23"}) gym.store.save(day, 2, number, {82'500, 10}, 1'000 * number);
+        gym.store.save(TODAY, 1, 1, {102'500, 12}, 1'000);
+        const auto look = [&](const char* name) {
+            INFO(name << " at " << scale << " on " << size.width());
+            gym.screen.page()->setOpacity(1);
+            gym.screen.page()->setX(0);
+            CHECK(clashes(gym.screen.page()).join("; ").toStdString() == "");
+            CHECK(clashes(&gym.screen).join("; ").toStdString() == "");
+            // The main button never scrolls out of sight.
+            for (const auto* each : gym.screen.findChildren<hermes::ui::Button*>())
+                if (each->isVisible() && each->kind() == hermes::ui::Button::Kind::Primary && !dynamic_cast<AccountPage*>(gym.screen.page()))
+                    CHECK(each->mapRectToItem(&gym.screen, QRectF(QPointF(), each->size())).bottom() <= size.height());
+            if (scale == 1) CHECK(Reader(window).wrong().join("; ").toStdString() == "");
+        };
+        gym.screen.showHome();
+        look("start");
+        gym.screen.showWorkout(1);
+        look("workout");
+        gym.screen.showExercise(1, 1);
+        look("exercise");
+        gym.rest.start();
+        look("rest");
+        gym.exercise().select(1);
+        look("correcting");
+        gym.screen.showEdit(1);
+        look("edit");
+        gym.screen.showLibrary(1, true);
+        look("library");
+        gym.screen.showSettings();
+        look("settings");
+        gym.rest.stop();
+        gym.screen.showSettings();
+        look("settings without a rest");
+        gym.screen.showSummary(1);
+        look("summary");
+        gym.screen.showAccount();
+        look("account");
+    });
+}
+
+TEST_CASE("a workout can be done by ear") {
+    QQuickWindow window;
+    Gym gym;
+    gym.screen.setParentItem(window.contentItem());
+    const Reader reader(window);
+    const auto faded = [&] { gym.screen.page()->setOpacity(1); };
+    const auto up = QAccessibleActionInterface::increaseAction();
+    const auto down = QAccessibleActionInterface::decreaseAction();
+    gym.screen.showWorkout(1);
+    faded();
+    const QStringList names = gym.names(1);
+    REQUIRE(reader.act("Place of " + names[0], up));
+    CHECK(gym.names(1)[1] == names[0]);
+    REQUIRE(reader.act("Place of " + names[0], down));
+    CHECK(gym.names(1) == names);
+    CHECK(reader.find("Place of " + names[0])->text(QAccessible::Value) == QString("1 of %1").arg(names.size()));
+
+    REQUIRE(reader.act("Start"));
+    faded();
+    CHECK(gym.exercise().exercise() == gym.store.exercises(1)[0].id);
+    CHECK(reader.names().first() == "Back, " + names[0]);
+    CHECK(reader.find("Set 1, now"));
+    QAccessibleInterface* weight = reader.find("Weight");
+    REQUIRE(weight);
+    CHECK(weight->role() == QAccessible::Slider);
+    CHECK(weight->valueInterface()->currentValue().toString() == weightText(0));
+    REQUIRE(reader.act("Weight", up));
+    CHECK(*gym.exercise().entry().grams > 0);
+    CHECK(weight->valueInterface()->currentValue().toString() == weightText(*gym.exercise().entry().grams));
+    QAccessibleInterface* typed = reader.find("Weight in kg");
+    REQUIRE(typed);
+    CHECK(typed->state().editable);
+    CHECK(typed->textInterface()->text(0, 99) == gym.exercise().weightField()->text());
+    CHECK_FALSE(weight->textInterface());
+    REQUIRE(reader.act("Reps", down));
+    CHECK(gym.exercise().entry().reps == 7);
+
+    REQUIRE(reader.act("Finish set 1"));
+    CHECK(gym.rest.running());
+    CHECK(reader.names().filter("Rest, 2:00 left").size() == 1);
+    CHECK_FALSE(reader.find("Weight"));
+    const int before = gym.rest.seconds();
+    REQUIRE(reader.act("15 seconds more"));
+    CHECK(gym.rest.seconds() > before + 10);
+    REQUIRE(reader.act("Skip rest"));
+    CHECK_FALSE(gym.rest.running());
+    CHECK(reader.find("Set 2, now"));
+    CHECK(reader.names().filter("Set 1, ").first().contains("7"));
+}
+
+TEST_CASE("switches, choices and the figure say what they are") {
+    QQuickWindow window;
+    Gym gym;
+    gym.screen.setParentItem(window.contentItem());
+    const Reader reader(window);
+    const auto faded = [&] { gym.screen.page()->setOpacity(1); };
+    gym.screen.showSettings();
+    faded();
+    CHECK(reader.find("Settings")->role() == QAccessible::Heading);
+    QAccessibleInterface* pause = reader.find("Pause automatically");
+    REQUIRE(pause);
+    CHECK(pause->role() == QAccessible::Switch);
+    CHECK(pause->state().checked);
+    REQUIRE(reader.act("Pause automatically"));
+    CHECK_FALSE(pause->state().checked);
+    CHECK(gym.store.setting("auto_pause", 1) == 0);
+    CHECK(reader.find("Sculpted")->state().selected);
+    REQUIRE(reader.act("Flat"));
+    CHECK(reader.find("Flat")->state().selected);
+    CHECK_FALSE(reader.find("Sculpted")->state().selected);
+    CHECK(reader.find("Rest between sets, 2:00"));
+    REQUIRE(reader.act("More, rest between sets"));
+    CHECK(reader.find("Rest between sets, 2:15"));
+
+    gym.screen.showHome();
+    faded();
+    const QStringList figures = reader.names().filter("Muscles from");
+    REQUIRE(figures.size() == 1);
+    CHECK(figures.first().contains("Target: "));
+    CHECK(reader.names().filter("sets in 7 days").size() == 6);
+    CHECK_FALSE(reader.find("10+ sets"));
+
+    gym.screen.showEdit(1);
+    faded();
+    const QString name = gym.names(1).front();
+    const int sets = gym.store.exercises(1).front().sets;
+    REQUIRE(reader.act("One set more, " + name));
+    CHECK(gym.store.exercises(1).front().sets == sets + 1);
+    REQUIRE(reader.act("Remove, " + name));
+    CHECK_FALSE(gym.names(1).contains(name));
+}
+
+TEST_CASE("help from a machine is not weight lifted") {
+    Gym gym;
+    const auto machine = gym.store.addExercise(1, "Assisted Pull Up Machine");
+    gym.store.save(TODAY, machine, 1, {30'000, 10}, 1'000'000);
+    gym.store.save(TODAY, 1, 1, {50'000, 10}, 1'000'000 + 25 * 60'000);
+    gym.screen.showSummary(1);
+    const QStringList texts = gym.screen.page()->texts();
+    CHECK(texts.contains("500"));
+    CHECK(texts.contains("25"));
+    CHECK(texts.contains("min"));
 }
 
 TEST_CASE("the unit is kept, and kilograms stay readable whatever was typed in pounds") {

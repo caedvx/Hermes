@@ -72,10 +72,12 @@ std::unique_ptr<LocationSource> makeSource(const FixStore& store, bool replay) {
     return std::make_unique<ReplaySource>(replayed(store), 60);
 }
 
-std::int64_t newestOf(const FixStore& store) {
-    std::int64_t newest = 0;
-    for (const Recording& each : store.finished()) newest = std::max(newest, each.id);
-    return newest;
+/// Copies made before a restore, each under its own name; the newest three stay.
+QString beforeRestore(const QString& folder) {
+    const QDir dir(folder);
+    const QStringList kept = dir.entryList({QStringLiteral("gym-before-restore-*.db")}, QDir::Files, QDir::Name | QDir::Reversed);
+    for (qsizetype i = 2; i < kept.size(); ++i) QFile::remove(dir.filePath(kept[i]));
+    return dir.filePath(QStringLiteral("gym-before-restore-%1.db").arg(QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmsszzz"))));
 }
 
 }  // namespace
@@ -92,8 +94,7 @@ App::App(const QString& folder, const QUrl& server, bool replay)
       folder_(folder),
       cache_(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)),
       backedUp_(changes()),
-      newest_(newestOf(runs)),
-      recording_(recorder.active()) {
+      scheme_(QGuiApplication::styleHints()->colorScheme()) {
     QDir().mkpath(cache_);
     gym::readUnit(gym);
     account.refresh();
@@ -107,8 +108,14 @@ App::App(const QString& folder, const QUrl& server, bool replay)
 #endif
     connect(&run::events(), &run::Events::changed, this, [this] {
         history->refresh();
-        // Taking a share back loses its claps, so not while a deletion can still be undone.
-        QTimer::singleShot(gym::UNDO_MS + 1000, &friends, &Friends::catchUp);
+        settle();
+    });
+    // Taking a share back loses its claps, so not while a deletion can still be undone.
+    settling_.setSingleShot(true);
+    settling_.setInterval(gym::UNDO_MS + 1000);
+    connect(&settling_, &QTimer::timeout, this, [this] {
+        if (settledAt_ != gym.changes()) return settle();
+        friends.catchUp();
     });
     connect(&run::events(), &run::Events::sendGpx, this, &App::sendGpx);
     run::RunPage::setShareRowMaker([this](const Recording& run, QQuickItem* parent) {
@@ -122,17 +129,14 @@ App::App(const QString& folder, const QUrl& server, bool replay)
         return row;
     });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &App::stateChanged);
-    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme scheme) {
-        ui::colors::useScheme(scheme == Qt::ColorScheme::Light);
-        const int tab = window.shown();
-        build();
-        window.show(tab);
-    });
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &App::follow);
     connect(&window, &ProofWindow::laidOut, this, [this](std::optional<double> keyboard) {
         if (training) training->setTyping(keyboard.has_value());
         if (people) people->setTyping(keyboard.has_value());
+        if (std::exchange(typing_, keyboard.has_value()) && !typing_) QTimer::singleShot(0, this, &App::recolour);
     });
     window.installEventFilter(this);
+    ui::type::setScale(phone::textScale());
     build();
 }
 
@@ -140,6 +144,23 @@ App::~App() {
     run::RunPage::setShareRowMaker({});
     gym::DayPage::setShareRow({});
     disconnect(&window, nullptr, this, nullptr);
+    // The screens use the services, which go before the window does.
+    window.clear();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+void App::recolour() {
+    // A phone may show both looks to itself while the app is away.
+    const bool away = QGuiApplication::applicationState() != Qt::ApplicationActive;
+    if (away || typing_ || training_ || recorder.active()) return;
+    const bool light = scheme_ == Qt::ColorScheme::Light;
+    const double before = ui::type::scale();
+    ui::type::setScale(phone::textScale());
+    if (light == ui::colors::light() && before == ui::type::scale()) return;
+    ui::colors::useScheme(light);
+    const int tab = window.shown();
+    build();
+    window.show(tab);
 }
 
 void App::build() {
@@ -168,10 +189,15 @@ void App::connectGym() {
     connect(training, &gym::GymScreen::restore, this, &App::restore);
     connect(training, &gym::GymScreen::importRuns, this, &App::importRuns);
     connect(training, &gym::GymScreen::exportAll, this, &App::exportEverything);
-    connect(training, &gym::GymScreen::immersed, this, [this](bool on) { window.setImmersed(training, on); });
+    connect(training, &gym::GymScreen::immersed, this, [this](bool on) {
+        training_ = on;
+        window.setImmersed(training, on);
+        // Not from inside the page that is just being put away.
+        if (!on) QTimer::singleShot(0, this, &App::recolour);
+    });
     connect(training, &gym::GymScreen::sessionEnded, this, [this](const QString& day) {
-        if (friends.shareAll()) friends.shareDay(day);
-        else friends.catchUp();
+        friends.dayEnded(day);
+        settle();
     });
     training->setSharing({.shareAll = [this] { return friends.shareAll(); },
                           .setShareAll = [this](bool on) { friends.setShareAll(on); },
@@ -216,7 +242,7 @@ void App::connectFriends() {
     connect(people, &friends::FriendsScreen::remind, this,
             [](int number, qint64 at, const QString& title, const QString& text) { phone::remindAt(number, at, title, text); });
     connect(people, &QQuickItem::visibleChanged, this, [this] {
-        if (people && people->isVisible()) friends.catchUp();
+        if (people && people->isVisible()) settle();
     });
 }
 
@@ -261,35 +287,47 @@ void App::restore() {
     if (runs.unfinished()) return training->setNotice(QStringLiteral("Finish your run first"));
     const QString picked = folder_ + QStringLiteral("/gym-picked.db");
     phone::pickFile(picked, [this, picked](bool copied) {
+        if (!copied) return training->setNotice(QStringLiteral("That file could not be opened. Nothing changed."));
         try {
-            if (!copied) throw std::runtime_error("not copied");
-            copyAll(folder_ + QStringLiteral("/gym-before-restore.db"));
-            gym.replaceFrom(picked);
-            runs.addFrom(picked);
-            gym::readUnit(gym);
-            rest.reload();
-            training->showHome();
-            history->rebuild();
-            training->setNotice(QStringLiteral("Restored"));
-            training->showSettings();
+            copyAll(beforeRestore(folder_));
         } catch (const std::runtime_error&) {
-            training->setNotice(QStringLiteral("That file is no Hermes backup. Nothing changed."));
+            return training->setNotice(QStringLiteral("There is no room to keep a copy of what is here now. Nothing changed."));
         }
+        const std::size_t had = runs.finished().size();
+        try {
+            // Only adds, so when it fails, or the gym log after it, nothing here is lost.
+            runs.addFrom(picked);
+            gym.replaceFrom(picked);
+        } catch (const std::runtime_error&) {
+            history->rebuild();
+            return training->setNotice(runs.finished().size() == had
+                ? QStringLiteral("That file is no Hermes backup, or it is damaged. Nothing changed.")
+                : QStringLiteral("That file is damaged. Its runs were added, your gym log is as it was."));
+        }
+        gym::readUnit(gym);
+        rest.reload();
+        training->showHome();
+        history->rebuild();
+        training->setNotice(QStringLiteral("Restored"));
+        training->showSettings();
     });
 }
 
 void App::importRuns() {
+    if (importing_) return training->setNotice(QStringLiteral("Still reading the files from before"));
     const QString folder = cache_ + QStringLiteral("/import");
     QDir(folder).removeRecursively();
     QDir().mkpath(folder);
     phone::pickFiles(folder, [this, folder](const QStringList& paths) {
         if (paths.empty()) return training->setNotice(QStringLiteral("None of those files could be opened"));
+        if (importing_) return;
+        importing_ = true;
         training->setNotice(QStringLiteral("Reading. You can go on using Hermes."));
         importInBackground(this, folder_ + QStringLiteral("/proof.db"), paths, [this, folder](const ImportReport& report) {
+            importing_ = false;
             QDir(folder).removeRecursively();
             training->setNotice(wordsFor(report));
             if (report.added == 0) return;
-            newest_ = newestOf(runs);
             backUp();
             history->rebuild();
             run::whenKnown(runs, history, [this] { QMetaObject::invokeMethod(history, &gym::HistoryScreen::refresh, Qt::QueuedConnection); });
@@ -325,19 +363,27 @@ void App::sendGpx(std::int64_t id) {
 }
 
 void App::shareFinished() {
-    const bool was = std::exchange(recording_, recorder.active());
-    if (!was || recording_) return;
-    const std::int64_t newest = newestOf(runs);
-    if (newest > std::exchange(newest_, newest) && friends.shareAll()) friends.shareRun(newest);
+    if (recorder.active()) {
+        if (!recording_) recording_ = runs.unfinished();
+        return;
+    }
+    const auto ended = std::exchange(recording_, std::nullopt);
+    // One that never moved is gone.
+    if (const auto run = ended ? runs.recording(*ended) : std::nullopt; run) friends.runEnded(run->id);
+    // Not from inside the screen that is just being put away.
+    if (ended) QTimer::singleShot(0, this, &App::recolour);
 }
 
 void App::stateChanged(Qt::ApplicationState state) {
-    if (state == Qt::ApplicationActive) return training->setDay(today());
+    if (state == Qt::ApplicationActive) {
+        recolour();
+        return training->setDay(today());
+    }
     if (state == Qt::ApplicationInactive) return;
-    friends.catchUp();
+    settle();
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
-    // A run under way is not in the backup yet and would only cost the runner battery.
-    if (const std::int64_t now = changes(); !runs.unfinished() && now != backedUp_ && backUp()) backedUp_ = now;
+    // A run under way is not in the backup, which would only cost the runner battery.
+    if (const std::int64_t now = changes(); !recorder.active() && now != backedUp_ && backUp()) backedUp_ = now;
 #endif
 }
 

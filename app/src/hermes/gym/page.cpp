@@ -4,6 +4,7 @@
 #include "hermes/gym/parts.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/scene/scroll_view.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <algorithm>
@@ -27,6 +28,8 @@ void Page::setBack(const QString& label) {
         connect(back_, &Pressable::clicked, this, &Page::back);
     }
     back_->setLabel(label);
+    const QString back = QStringLiteral("Back");
+    speakAs(back_, label == back ? back : QStringLiteral("%1, %2").arg(back, label));
 }
 
 void Page::setAction(const QString& label) {
@@ -120,6 +123,7 @@ void walk(const QQuickItem* item, Visit visit) {
 QStringList Page::texts() const {
     QStringList all;
     walk(column(), [&](QQuickItem* item) {
+        if (const auto* whole = dynamic_cast<Paragraph*>(item)) all << whole->text();
         if (const auto* text = qobject_cast<Text*>(item); text && !text->text().isEmpty()) all << text->text();
     });
     return all;

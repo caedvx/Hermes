@@ -61,6 +61,7 @@ private:
     void start();
     /// The exercises by name, as many as fit in one line.
     QString planText(double width) const;
+    double planHeight(double width);
 
     GymStore& store_;
     QString day_;
@@ -92,6 +93,8 @@ private:
     Row* plan_ = nullptr;
     ui::Button* start_;
     ui::Button* ask_;
+    /// The two buttons stay put while the rest scrolls.
+    bool fixed_ = false;
 };
 
 }  // namespace hermes::gym

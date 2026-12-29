@@ -18,7 +18,8 @@ public:
     FeedRow(gym::FigureLook look, QQuickItem* parent);
     void show(const SharedSession& session, bool waiting, std::int64_t nowMs);
     const QString& uid() const { return session_.uid; }
-    static constexpr double HIGH = 92;
+    /// The height it asks for at this width.
+    double tall(double width);
 
 signals:
     void clapped(bool on);
@@ -28,6 +29,7 @@ protected:
 
 private:
     void place();
+    double write(double width);
     gym::FigureLook look_;
     SharedSession session_;
     bool drawn_ = false;

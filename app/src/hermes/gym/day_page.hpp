@@ -12,7 +12,7 @@ class QTimer;
 
 namespace hermes::gym {
 
-/// Makes the line that shares a day, ShareRow::HIGH high. May return nothing.
+/// Makes the line that shares a day, ShareRow::high() high. May return nothing.
 using ShareRowFactory = std::function<QQuickItem*(const QString& day, QQuickItem* parent)>;
 
 /// A gym day from the history: its muscles, totals and every set, all of it open to correction.

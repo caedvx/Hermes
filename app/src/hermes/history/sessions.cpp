@@ -31,7 +31,7 @@ HistorySession sessionOf(const GymDay& day) {
         for (const GymSet& set : entry.sets) {
             if (set.kind == SetKind::WarmUp) continue;
             ++session.sets;
-            session.grams += set.grams.value_or(0) * set.reps.value_or(0);
+            session.grams += liftedGrams(entry.name, set);
         }
     return session;
 }

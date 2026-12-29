@@ -55,6 +55,7 @@ private:
     Row* ask_;
     ui::Button* finish_ = nullptr;
     ui::Button* start_;
+    double row_ = 0;
     double top_ = 0;
 };
 

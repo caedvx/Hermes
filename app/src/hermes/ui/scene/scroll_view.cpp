@@ -11,6 +11,7 @@
 #include "hermes/ui/anim/tween.hpp"
 #include "hermes/ui/scene/fling.hpp"
 #include "hermes/ui/scene/rounded_rect.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 namespace hermes::ui {
@@ -154,6 +155,15 @@ ScrollView::ScrollView(QQuickItem* parent) : QQuickItem(parent) {
     // Left presses are looked at only to drag with a finger (see canDrag); the desktop mouse passes straight through.
     setAcceptedMouseButtons(Qt::LeftButton);
     setFiltersChildMouseEvents(true);
+    speak(this, [this] {
+        return Speech{.role = QAccessible::Pane,
+                      .step = [this](int by) { scrollTo(offset_ + by * viewportHeight() * 0.85); },
+                      .reveal = [this](const QQuickItem* item) {
+                          const QRectF at = item->mapRectToItem(content_, QRectF(QPointF(), item->size()));
+                          if (at.bottom() > offset_ + viewportHeight()) scrollTo(at.bottom() - viewportHeight() + 16);
+                          if (at.top() < offset_) scrollTo(at.top() - 16);
+                      }};
+    });
 }
 
 bool ScrollView::flinging() const { return fling_->state() == QAbstractAnimation::Running; }

@@ -69,6 +69,8 @@ private:
     void placeHead();
     void makeNear();
     QQuickItem* make(std::size_t line);
+    Row* rowOf(const HistorySession& session) const;
+    double highOf(std::size_t session) const;
     const std::vector<Muscle>& musclesOf(const QString& exercise);
 
     const GymStore& store_;

@@ -11,6 +11,7 @@
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/controls/text_area.hpp"
 #include "hermes/ui/controls/text_field.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QPointer>
@@ -34,7 +35,6 @@ constexpr int LONGEST_NOTE = 1000;
 constexpr int FIRST_REPS = 8;
 constexpr int FIRST_SECONDS = 30;
 constexpr double SET = 54;
-constexpr double KIND = 96;
 constexpr double GAP = 8;
 
 ShareRowFactory& shareRow() {
@@ -54,11 +54,12 @@ QString allSets(const GymSets& sets) {
 
 /// Where the two numbers of a set stand.
 struct Columns {
-    explicit Columns(double width) : right(width + 12 - touch::TARGET), wide((right - KIND - 2 * GAP) / 2) {}
+    explicit Columns(double width) : right(width + 12 - touch::TARGET), wide((right - kind - 2 * GAP) / 2) {}
+    double kind = type::high(96);
     double right;
     double wide;
-    double weight() const { return KIND; }
-    double count() const { return KIND + wide + GAP; }
+    double weight() const { return kind; }
+    double count() const { return kind + wide + GAP; }
 };
 
 }  // namespace
@@ -139,6 +140,7 @@ void DayPage::view() {
         auto* line = new RoundedRect(in);
         line->setColor(colors::Line);
         auto* name = new Paragraph(each.name, type::text(17, QFont::DemiBold), colors::Ink, in);
+        speakAsHeading(name);
         auto* done = new Paragraph(allSets(sets), type::text(15), colors::Ink2, in);
         auto* gain = new Text(gainText(sets, store_.lastBefore(day_, each.id)), type::text(15, QFont::DemiBold), colors::Ink, in);
         places_.push_back([=](double y, double width) {
@@ -149,6 +151,11 @@ void DayPage::view() {
             y += name->wrap(width) + 1;
             done->setY(y);
             const double beside = gain->text().isEmpty() ? 0 : gain->implicitWidth() + 14;
+            if (type::scale() > 1 && beside > width * 0.45) {
+                y += done->wrap(width) + 1;
+                gain->setPosition(QPointF(0, y));
+                return y + gain->fit(width) + 11;
+            }
             gain->setPosition(QPointF(width - gain->implicitWidth(), y));
             return y + done->wrap(width - beside) + 11;
         });
@@ -158,8 +165,8 @@ void DayPage::view() {
     share->setParentItem(in);
     places_.push_back([share](double y, double width) {
         share->setPosition(QPointF(0, y));
-        share->setSize(QSizeF(width, ShareRow::HIGH));
-        return y + ShareRow::HIGH;
+        share->setSize(QSizeF(width, ShareRow::high()));
+        return y + ShareRow::high();
     });
 }
 
@@ -217,6 +224,9 @@ void DayPage::editExercise(const Done& exercise) {
                            : exercise.kind == ExerciseKind::Timed ? QStringLiteral("time")
                                                                          : QStringLiteral("reps"),
                            type::text(14), colors::Ink3, in);
+    speakAsHeading(name);
+    hush(weight);
+    hush(count);
     places_.push_back([=](double y, double width) {
         name->setY(y);
         y += name->wrap(width) + 2;
@@ -235,12 +245,13 @@ void DayPage::editExercise(const Done& exercise) {
     }
     auto* add = new Row(QStringLiteral("Add set"), QString(), QString(), in);
     add->setSign(Sign::Plus);
+    speakAbout(add, exercise.name);
     if (std::ssize(sets) >= MOST_SETS) add->setVisible(false);
     connect(add, &Pressable::clicked, this, [this, exercise] { addSet(exercise); });
     places_.push_back([add](double y, double width) {
         add->setPosition(QPointF(0, y));
-        add->setSize(QSizeF(width, touch::TARGET));
-        return y + touch::TARGET + 22;
+        add->setSize(QSizeF(width, add->tall(width, touch::TARGET)));
+        return y + add->height() + 22;
     });
 }
 
@@ -316,11 +327,14 @@ void DayPage::editSet(const Done& exercise, int number, const GymSet& set, const
     }
     auto* remove = new Key(Sign::Cross, false, in);
     remove->setBare();
+    speakAbout(remove, name);
+    if (weight) speakAs(weight, QStringLiteral("%1, weight in %2").arg(name, unitName()));
+    speakAs(count, QStringLiteral("%1, %2").arg(name, exercise.kind == ExerciseKind::Timed ? QStringLiteral("time") : QStringLiteral("reps")));
     connect(remove, &Key::struck, this, [this, exercise, number] { removeSet(exercise, number); });
     places_.push_back([=](double y, double width) {
         const Columns at(width);
         kind->setPosition(QPointF(0, y));
-        kind->setSize(QSizeF(KIND - 6, touch::TARGET));
+        kind->setSize(QSizeF(at.kind - 6, touch::TARGET));
         for (const auto& [item, x] : {std::pair(weight, at.weight()), std::pair(count, at.count())}) {
             if (!item) continue;
             item->setPosition(QPointF(x, y));

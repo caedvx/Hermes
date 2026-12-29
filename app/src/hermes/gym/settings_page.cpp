@@ -8,6 +8,7 @@
 #include "hermes/gym/toggle.hpp"
 #include "hermes/gym/units.hpp"
 #include "hermes/rest_timer.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <algorithm>
@@ -46,6 +47,10 @@ public:
         foot_->setGradient(QColor(colors::Panel.red(), colors::Panel.green(), colors::Panel.blue(), 0), colors::Panel);
         rim_->setRadius(16);
         setOn(false);
+        hush(figure_);
+        speak(this, [this] {
+            return Speech{.name = name_->text(), .role = QAccessible::RadioButton, .on = check_->isVisible(), .press = [this] { emit clicked(); }};
+        });
     }
     void setOn(bool on) {
         rim_->setBorder(on ? colors::Ink : colors::Line, on ? 2 : 1);
@@ -66,7 +71,8 @@ protected:
         foot_->setRadius(15);
         foot_->setPosition(QPointF(1, next.height() - 101));
         foot_->setSize(QSizeF(next.width() - 2, 100));
-        name_->setPosition(QPointF(14, next.height() - 34));
+        name_->setPosition(QPointF(14, next.height() - 13 - name_->implicitHeight()));
+        name_->setWidth(next.width() - 52);
         check_->setPosition(QPointF(next.width() - 34, next.height() - 34));
     }
 
@@ -80,7 +86,11 @@ private:
     Glyph* check_;
 };
 
-Text* SettingsPage::heading(const QString& label) { return new Text(label, type::text(20, QFont::Bold), colors::Ink, column()); }
+Text* SettingsPage::heading(const QString& label) {
+    auto* made = new Text(label, type::text(20, QFont::Bold), colors::Ink, column());
+    speakAsHeading(made);
+    return made;
+}
 
 Text* SettingsPage::label(const QString& text) { return new Text(text, type::text(17), colors::Ink, column()); }
 
@@ -88,6 +98,7 @@ SettingsPage::SettingsPage(GymStore& store, RestTimer& rest, const QString& acco
     setBack(QStringLiteral("Today"));
     QQuickItem* in = column();
     title_ = new Text(QStringLiteral("Settings"), type::text(29, QFont::Bold), colors::Ink, in);
+    speakAsHeading(title_);
     figure_ = heading(QStringLiteral("Muscle figure"));
     looks_ = {new LookCard(QStringLiteral("Sculpted"), FigureLook::Sculpted, in),
               new LookCard(QStringLiteral("Flat"), FigureLook::Flat, in)};
@@ -110,6 +121,9 @@ SettingsPage::SettingsPage(GymStore& store, RestTimer& rest, const QString& acco
     rest_ = new Text(clock(rest.length()), type::text(18, QFont::Bold), colors::Ink, in);
     less_ = new Key(Sign::Minus, true, in);
     more_ = new Key(Sign::Plus, true, in);
+    speakTogether({restLabel_, rest_}, QStringLiteral(", "));
+    speakAbout(less_, QStringLiteral("rest between sets"));
+    speakAbout(more_, QStringLiteral("rest between sets"));
     for (Key* key : {less_, more_}) {
         key->setBare();
         connect(key, &Key::struck, this, [this, &rest, by = key == less_ ? -RestTimer::STEP : RestTimer::STEP] {
@@ -201,11 +215,11 @@ double SettingsPage::lay(double width) {
     double y = title_->implicitHeight() + 22;
     const auto head = [&](Text* text) {
         text->setPosition(QPointF(0, y));
-        y += text->implicitHeight() + 8;
+        y += text->fit(width) + 8;
     };
     const auto row = [&](Row* item) {
         item->setPosition(QPointF(0, y));
-        item->setSize(QSizeF(width, item == import_ || item == export_ ? LINE + 8 : LINE));
+        item->setSize(QSizeF(width, item->tall(width, item == import_ || item == export_ ? LINE + 8 : LINE)));
         y += item->height();
     };
     head(figure_);
@@ -221,32 +235,35 @@ double SettingsPage::lay(double width) {
     };
     head(gym_);
     unitLabel_->setPosition(QPointF(0, y + (LINE - unitLabel_->implicitHeight()) / 2));
+    unitLabel_->setWidth(width - 144);
     unit_->setSize(QSizeF(132, CHOICE));
     unit_->setPosition(QPointF(width - unit_->width(), y + (LINE - CHOICE) / 2));
     y += LINE;
-    const double middle = y + LINE / 2;
+    const double between = std::max(50.0, rest_->implicitWidth() + 6);
+    const double line = std::max(LINE, restLabel_->fit(width + 6 - 2 * touch::TARGET - between) + 10);
+    const double middle = y + line / 2;
     restLabel_->setPosition(QPointF(0, middle - restLabel_->implicitHeight() / 2));
     more_->setSize(QSizeF(touch::TARGET, touch::TARGET));
     less_->setSize(QSizeF(touch::TARGET, touch::TARGET));
     more_->setPosition(QPointF(width + 14 - touch::TARGET, middle - touch::TARGET / 2));
-    less_->setPosition(QPointF(more_->x() - 50 - touch::TARGET, middle - touch::TARGET / 2));
-    rest_->setPosition(QPointF(more_->x() - 25 - rest_->implicitWidth() / 2, middle - rest_->implicitHeight() / 2));
-    y += LINE;
+    less_->setPosition(QPointF(more_->x() - between - touch::TARGET, middle - touch::TARGET / 2));
+    rest_->setPosition(QPointF(more_->x() - between / 2 - rest_->implicitWidth() / 2, middle - rest_->implicitHeight() / 2));
+    y += line;
     for (Row* each : removed_) row(each);
     y += 22;
     head(cardio_);
     pause_->setPosition(QPointF(0, y));
-    pause_->setSize(QSizeF(width, Toggle::HIGH));
-    y += Toggle::HIGH - 6;
+    pause_->setSize(QSizeF(width, pause_->tall(width)));
+    y += pause_->height() - 6;
     hint(pauseHint_);
     if (friends_) {
         y += 22;
         head(friends_);
         share_->setPosition(QPointF(0, y));
-        share_->setSize(QSizeF(width, Toggle::HIGH));
-        y += Toggle::HIGH + 6;
+        share_->setSize(QSizeF(width, share_->tall(width)));
+        y += share_->height() + 6;
         cutLabel_->setPosition(QPointF(0, y));
-        y += cutLabel_->implicitHeight() + 2;
+        y += cutLabel_->fit(width) + 2;
         hint(cutHint_);
         y += 8;
         cut_->setPosition(QPointF(0, y));

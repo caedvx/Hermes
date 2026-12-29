@@ -36,7 +36,9 @@ int main(int argc, char** argv) {
     QStyleHints* hints = QGuiApplication::styleHints();
     if (arguments.isSet(scheme))
         hints->setColorScheme(arguments.value(scheme) == QLatin1StringView("light") ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark);
-    hermes::ui::colors::useScheme(hints->colorScheme() == Qt::ColorScheme::Light);
+    // A desktop may keep its own whatever was asked for.
+    hermes::ui::colors::useScheme(arguments.isSet(scheme) ? arguments.value(scheme) == QLatin1StringView("light")
+                                                          : hints->colorScheme() == Qt::ColorScheme::Light);
 
     if (arguments.isSet(streets) || arguments.isSet(measure)) {
         hermes::proof::ProofWindow window;

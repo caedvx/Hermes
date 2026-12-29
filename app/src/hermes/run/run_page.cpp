@@ -11,6 +11,7 @@
 #include "hermes/run/events.hpp"
 #include "hermes/run/format.hpp"
 #include "hermes/ui/controls/button.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QDateTime>
@@ -45,7 +46,11 @@ RunPage::ShareRowMaker& shareRowMaker() {
     return maker;
 }
 
-Text* headingText(const QString& words, QQuickItem* in) { return new Text(words, type::text(17, QFont::DemiBold), colors::Ink, in); }
+Text* headingText(const QString& words, QQuickItem* in) {
+    auto* made = new Text(words, type::text(17, QFont::DemiBold), colors::Ink, in);
+    speakAsHeading(made);
+    return made;
+}
 
 }  // namespace
 
@@ -100,8 +105,10 @@ void RunPage::build() {
     title_ = new gym::Paragraph(breakable(titleOf(run_), 14), type::text(29, QFont::Bold), colors::Ink, in);
     when_ = new Text(QStringLiteral("%1, %2").arg(gym::dayText(gymDay(startOf(run_)), today), startOf(run_).toString(QStringLiteral("HH:mm"))),
                      type::text(15), colors::Ink2, in);
+    speakAsHeading(title_);
     const auto fact = [&](const QString& value, const QString& name) {
         facts_.push_back({new Text(value, type::text(27, QFont::Bold), colors::Ink, in), new Text(name, type::text(14), colors::Ink3, in)});
+        speakTogether({facts_.back().value, facts_.back().name});
     };
     fact(kmText(total.meters), QStringLiteral("Kilometres"));
     fact(timeText(total.movingMs), QStringLiteral("Time"));
@@ -176,6 +183,10 @@ void RunPage::addSplits(const Course& course) {
         bar->setColor(best ? colors::Accent : colors::Bar);
         splits_.push_back({new Text(name, type::text(14), colors::Ink3, in), bar,
                            new Text(rateText(run_.sport, 1000, pace), type::text(15, QFont::DemiBold), best ? colors::Ink : colors::Ink2, in), part});
+        const Split& made = splits_.back();
+        speakAs(made.name, QStringLiteral("%1, %2%3").arg(name.contains(QLatin1Char('.')) ? QStringLiteral("Last %1 km").arg(name) : QStringLiteral("Kilometre %1").arg(name),
+                                                          made.time->text(), best ? QStringLiteral(", fastest") : QString()));
+        hush(made.time);
     };
     // One kilometre alone is nobody's fastest.
     const auto top = km.size() > 1 ? std::ranges::min_element(km) - km.begin() : -1;
@@ -203,6 +214,7 @@ void RunPage::addBests(const Course& course) {
         line->setColor(colors::Line);
         bests_.push_back({new Text(name, type::text(15), colors::Ink2, in), new Text({}, type::text(14), colors::Ink3, in),
                           new Text(timeText(*bests[i]), type::text(15, QFont::DemiBold), colors::Ink, in), line, i});
+        speakTogether({bests_.back().name, bests_.back().time, bests_.back().mark}, QStringLiteral(", "));
     }
 }
 
@@ -301,7 +313,7 @@ double RunPage::lay(double width) {
         y += tall + 11;
     } else {
         when_->setPosition(QPointF(0, y + tall));
-        y += tall + when_->implicitHeight() + 14;
+        y += tall + when_->fit(width) + 14;
     }
     y += layFacts(y, width) + GAP;
     if (note_) {
@@ -310,23 +322,25 @@ double RunPage::lay(double width) {
     }
     const auto head = [&](Text* name, Text* words) {
         name->setPosition(QPointF(0, y));
+        // Enlarged words may need a line of their own.
+        if (words && type::scale() > 1 && name->implicitWidth() + 12 + words->implicitWidth() > width) y += name->implicitHeight();
         if (words) words->setPosition(QPointF(width - words->implicitWidth(), y + 3));
         y += name->implicitHeight() + 8;
     };
     if (chart_) {
         head(chartName_, chartWords_);
         chart_->setPosition(QPointF(0, y + 4));
-        chart_->setSize(QSizeF(width, Chart::HIGH));
-        y += 4 + Chart::HIGH + GAP;
+        chart_->setSize(QSizeF(width, Chart::high()));
+        y += 4 + Chart::high() + GAP;
     }
     if (heading_) {
         head(heading_, hint_);
-        constexpr double NAME = 42;
-        constexpr double TIME = 58;
+        const double number = 42 * type::sized(14) / 14;
+        const double time = 58 * type::sized(15) / 15;
         for (const Split& split : splits_) {
             split.name->setPosition(QPointF(0, y + (BAR - split.name->implicitHeight()) / 2));
-            split.bar->setPosition(QPointF(NAME, y + (BAR - 16) / 2));
-            split.bar->setSize(QSizeF(std::max(10.0, (width - NAME - TIME) * split.part), 16));
+            split.bar->setPosition(QPointF(number, y + (BAR - 16) / 2));
+            split.bar->setSize(QSizeF(std::max(10.0, (width - number - time) * split.part), 16));
             split.time->setPosition(QPointF(width - split.time->implicitWidth(), y + (BAR - split.time->implicitHeight()) / 2));
             y += BAR;
         }
@@ -339,6 +353,7 @@ double RunPage::lay(double width) {
             const double x = width - each.time->implicitWidth();
             each.time->setPosition(QPointF(x, y + (LINE - each.time->implicitHeight()) / 2));
             each.mark->setPosition(QPointF(x - 14 - each.mark->implicitWidth(), y + (LINE - each.mark->implicitHeight()) / 2));
+            each.name->setWidth(each.mark->text().isEmpty() ? x - 14 : each.mark->x() - 10);
             each.line->setPosition(QPointF(0, y + LINE - 1));
             each.line->setSize(QSizeF(width, 1));
             y += LINE;
@@ -347,16 +362,15 @@ double RunPage::lay(double width) {
         y += 14;
     }
     signal_->setPosition(QPointF(0, y));
-    signal_->setWidth(width);
-    y += signal_->implicitHeight() + 14;
+    y += signal_->fit(width) + 14;
     if (share_) {
         share_->setPosition(QPointF(0, y));
-        share_->setSize(QSizeF(width, gym::ShareRow::HIGH));
-        y += gym::ShareRow::HIGH;
+        share_->setSize(QSizeF(width, gym::ShareRow::high()));
+        y += gym::ShareRow::high();
     }
     gpx_->setPosition(QPointF(0, y));
-    gpx_->setSize(QSizeF(width, 56));
-    y += 56 + 8;
+    gpx_->setSize(QSizeF(width, gpx_->tall(width, 56)));
+    y += gpx_->height() + 8;
     remove_->setSize(QSizeF(remove_->implicitWidth(), touch::TARGET));
     remove_->setPosition(QPointF((width - remove_->width()) / 2, y));
     return y + touch::TARGET;

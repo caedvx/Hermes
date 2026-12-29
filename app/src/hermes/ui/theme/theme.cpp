@@ -4,6 +4,7 @@
 #include <QFontDatabase>
 #include <QPointF>
 
+#include <algorithm>
 #include <cmath>
 
 namespace hermes::ui {
@@ -19,6 +20,8 @@ QColor white(double alpha) {
     color.setAlphaF(static_cast<float>(alpha));
     return color;
 }
+
+QColor pressed(const QColor& ground) { return isLight ? ground.darker(108) : ground.lighter(132); }
 
 bool light() { return isLight; }
 
@@ -36,6 +39,13 @@ void useScheme(bool light) {
     Target = pick(0x2A82C4, 0x1F6FAE);
     Bar = pick(0x3A4145, 0xC4CACD);
     Tile = pick(0x1F2326, 0xE3E6E7);
+    Lifted = pick(0x222629, 0xFFFFFF);
+    Action = pick(0xFBFBFB, 0x2B2E31);
+    ActionFoot = pick(0xE4E6E6, 0x17191B);
+    OnAction = pick(0x0C0D0E, 0xF6F6F5);
+    FigureMuscle = pick(0x707A81, 0xACB3B8);
+    FigureSkin = pick(0x545C62, 0x8A9298);
+    FigureIdle = pick(0x4A5156, 0xB4BBC0);
     Line = white(light ? 0.10 : 0.07);
     Edge = white(light ? 0.16 : 0.13);
 }
@@ -62,14 +72,35 @@ void type::loadFonts() {
         QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/%1.ttf").arg(QLatin1StringView(file)));
 }
 
-QFont type::text(double px, QFont::Weight weight) {
+namespace {
+double wanted(double scale) {
+    bool forced = false;
+    const double other = qEnvironmentVariable("HERMES_TEXT_SCALE").toDouble(&forced);
+    return std::clamp(forced ? other : scale, 0.8, 1.6);
+}
+double chosen = wanted(1);
+QFont geist(double px, double spacing, QFont::Weight weight) {
     QFont font(QStringLiteral("Geist"));
     font.setPixelSize(static_cast<int>(std::lround(px)));
     font.setWeight(weight);
-    if (px >= 24) font.setLetterSpacing(QFont::AbsoluteSpacing, -0.025 * px);
+    if (spacing != 0) font.setLetterSpacing(QFont::AbsoluteSpacing, spacing);
     font.setFeature("tnum", 1);
     font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
+double spacing(double px) { return px >= 24 ? -0.025 * px : 0; }
+}  // namespace
+
+void type::setScale(double scale) { chosen = wanted(scale); }
+
+double type::scale() { return chosen; }
+
+double type::sized(double px) { return px * (1 + (chosen - 1) * std::clamp((60 - px) / 42, 0.0, 1.0)); }
+
+double type::high(double px) { return px * (1 + std::max(0.0, chosen - 1) * 0.3); }
+
+QFont type::text(double px, QFont::Weight weight) { return geist(sized(px), spacing(px) * sized(px) / px, weight); }
+
+QFont type::exact(double px, QFont::Weight weight) { return geist(px, spacing(px), weight); }
 
 }  // namespace hermes::ui

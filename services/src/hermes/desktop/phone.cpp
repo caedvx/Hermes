@@ -62,6 +62,8 @@ void pickFiles(const QString& folder, std::function<void(const QStringList& path
 void shareText(const QString& text) { QGuiApplication::clipboard()->setText(text); }
 void shareFile(const QString&, const QString&) {}
 void remindAt(int, qint64, const QString&, const QString&) {}
+double textScale() { return 1; }
+
 void tick() {}
 
 }  // namespace hermes::phone

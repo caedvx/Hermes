@@ -13,6 +13,7 @@ namespace hermes::friends {
 using namespace ui;
 
 namespace {
+constexpr double HIGH = 92;
 QFont headFont() { return type::text(17, QFont::DemiBold); }
 }  // namespace
 
@@ -61,15 +62,25 @@ void FeedRow::place() {
     clap_->setSize(QSizeF(clap_->implicitWidth(), touch::TARGET));
     clap_->setPosition(QPointF(width() - clap_->width() + 8, (height() - touch::TARGET) / 2));
     const double left = THUMB + 14;
-    const double wide = std::max(1.0, (clap_->isVisible() ? clap_->x() : width()) - left - 4);
-    head_->setText(headline(nameText(session_.who), deedText(session_), headFont(), wide));
-    double y = (height() - head_->implicitHeight() - facts_->implicitHeight() - when_->implicitHeight() - 2) / 2;
+    double y = (height() - write(width()) - 2) / 2;
     for (Text* each : {head_, facts_, when_}) {
         each->setPosition(QPointF(left, y));
-        each->setWidth(wide);
         y += each->implicitHeight() + 1;
     }
 }
+
+/// Breaks the words for this width and returns how high they stand.
+double FeedRow::write(double width) {
+    const double wide = std::max(1.0, width - (clap_->isVisible() ? clap_->implicitWidth() - 8 : 0) - THUMB - 18);
+    const QString name = nameText(session_.who);
+    const QString deed = deedText(session_);
+    head_->setText(type::scale() > 1 ? QStringLiteral("%1 %2").arg(name, deed) : headline(name, deed, headFont(), wide));
+    double high = 0;
+    for (Text* each : {head_, facts_, when_}) high += each->fit(wide);
+    return high;
+}
+
+double FeedRow::tall(double width) { return type::scale() <= 1 ? HIGH : std::max(HIGH, write(width) + 24); }
 
 FeedPage::FeedPage(const std::vector<Entry>& feed, gym::FigureLook look, std::int64_t nowMs, QQuickItem* parent)
     : TabPage(Tab::Feed, parent), look_(look) {
@@ -98,8 +109,8 @@ void FeedPage::show(const std::vector<Entry>& feed, std::int64_t nowMs) {
     restart(kept);
     for (FeedRow* row : rows_)
         add(row, 0, [row](double width) {
-            row->setSize(QSizeF(width, FeedRow::HIGH));
-            return FeedRow::HIGH;
+            row->setSize(QSizeF(width, row->tall(width)));
+            return row->height();
         });
     if (rows_.empty()) {
         title(QStringLiteral("Nothing shared yet"), 0);

@@ -2,6 +2,7 @@
 #include "hermes/run/hold_button.hpp"
 
 #include "hermes/ui/scene/rounded_rect.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
@@ -42,6 +43,10 @@ HoldButton::HoldButton(const QString& label, QQuickItem* parent)
         run_.start();
     });
     fill(0);
+    // A reader's own double tap is no brush of the hand.
+    speak(this, [this] {
+        return Speech{.name = QStringLiteral("Finish"), .role = QAccessible::Button, .press = [this] { emit done(); }};
+    });
 }
 
 void HoldButton::setPlain() {
@@ -62,7 +67,7 @@ void HoldButton::geometryChange(const QRectF& next, const QRectF& previous) {
     Pressable::geometryChange(next, previous);
     ground_->setSize(next.size());
     fill(part_);
-    label_->setWidth(std::min(label_->implicitWidth() + 1, std::max(1.0, next.width() - 16)));
+    label_->setWidth(std::min(label_->implicitWidth() + 1, std::max(1.0, next.width() - (type::scale() <= 1 ? 16 : 10))));
     label_->setPosition(QPointF((next.width() - label_->width()) / 2, (next.height() - label_->implicitHeight()) / 2));
 }
 

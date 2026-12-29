@@ -24,7 +24,8 @@ class ShareRow : public QQuickItem {
 public:
     /// `share` asks `friends` to share this session.
     ShareRow(Friends& friends, const QString& uid, std::function<void()> share, QQuickItem* parent);
-    static constexpr double HIGH = 64;
+    /// The height it asks for.
+    static double high();
 
 signals:
     void openFriends();
@@ -33,7 +34,7 @@ protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override;
 
 private:
-    enum class State { Alone, Private, Waiting, Shared };
+    enum class State { Alone, Private, Waiting, Shared, Unknown };
     State state() const;
     void refresh();
     void place();

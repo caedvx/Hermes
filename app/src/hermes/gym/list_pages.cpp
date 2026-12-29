@@ -5,6 +5,7 @@
 #include "hermes/gym/parts.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/controls/text_field.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <algorithm>
@@ -17,7 +18,6 @@ namespace {
 
 constexpr Qt::InputMethodHints WORDS = Qt::ImhNoPredictiveText | Qt::ImhNoTextHandles | Qt::ImhNoEditMenu;
 constexpr double TIGHT = 40;
-constexpr double COUNT = 22;
 constexpr int MOST_SETS = 12;
 
 QString text(std::string_view view) { return QString::fromUtf8(view.data(), static_cast<qsizetype>(view.size())); }
@@ -51,6 +51,7 @@ void EditPage::rebuild() {
         if (!focused) name_->setText(workout_.name);
     });
     setsLabel_ = new Text(QStringLiteral("Sets"), type::text(14), colors::Ink3, in);
+    hush(setsLabel_);
     for (const GymExercise& each : store_.exercises(workout_.id)) {
         const bool own = !findExercise(each.name.toStdString());
         // Below the name, so a tap on it is the row's.
@@ -59,6 +60,7 @@ void EditPage::rebuild() {
         if (own) {
             under->setHairline(false);
             under->setChevron();
+            speakAs(under, QStringLiteral("Change %1").arg(each.name));
             connect(under, &Pressable::clicked, this, [this, id = each.id] { emit openOwn(id); });
         }
         const auto key = [&](Sign sign, auto act) {
@@ -77,7 +79,10 @@ void EditPage::rebuild() {
         if (each.sets <= 1) fewer->setDead();
         if (each.sets >= MOST_SETS) more->setDead();
         line.sets = new Text(QString::number(each.sets), type::text(17, QFont::Bold), colors::Ink, in);
-        key(Sign::Cross, [this, id = each.id] { store_.remove(workout_.id, id); });
+        speakAs(line.sets, each.sets == 1 ? QStringLiteral("1 set") : QStringLiteral("%1 sets").arg(each.sets));
+        speakAs(fewer, QStringLiteral("One set less, %1").arg(each.name));
+        speakAs(more, QStringLiteral("One set more, %1").arg(each.name));
+        speakAbout(key(Sign::Cross, [this, id = each.id] { store_.remove(workout_.id, id); }), each.name);
         lines_.push_back(line);
     }
     add_ = new Button(QStringLiteral("Add exercises"), Button::Kind::Neutral, in);
@@ -90,15 +95,16 @@ void EditPage::rebuild() {
 }
 
 double EditPage::lay(double width) {
+    const double count = 22 * type::sized(17) / 17;
     name_->setSize(QSizeF(width, 52));
     double y = 52 + 16;
     setsLabel_->setVisible(!lines_.empty());
     if (!lines_.empty()) {
-        setsLabel_->setPosition(QPointF(width + 12 - 2 * TIGHT - 8 - COUNT / 2 - setsLabel_->implicitWidth() / 2, y));
+        setsLabel_->setPosition(QPointF(width + 12 - 2 * TIGHT - 8 - count / 2 - setsLabel_->implicitWidth() / 2, y));
         y += setsLabel_->implicitHeight();
     }
     for (const Line& line : lines_) {
-        double x = width + 12 - 3 * TIGHT - COUNT - 8;
+        double x = width + 12 - 3 * TIGHT - count - 8;
         const double tall = std::max(56.0, line.name->wrap(x - 8 - (line.own ? 26 : 0)) + 12);
         line.name->setPosition(QPointF(0, y + (tall - line.name->height()) / 2 + 1));
         if (line.own) {
@@ -108,9 +114,9 @@ double EditPage::lay(double width) {
         for (QQuickItem* key : line.keys) {
             key->setPosition(QPointF(x, y + (tall - 48) / 2));
             key->setSize(QSizeF(TIGHT, 48));
-            x += TIGHT + (key == line.keys[0] ? COUNT : key == line.keys[1] ? 8 : 0);
+            x += TIGHT + (key == line.keys[0] ? count : key == line.keys[1] ? 8 : 0);
         }
-        line.sets->setPosition(QPointF(line.keys[1]->x() - (COUNT + line.sets->implicitWidth()) / 2, y + (tall - line.sets->implicitHeight()) / 2));
+        line.sets->setPosition(QPointF(line.keys[1]->x() - (count + line.sets->implicitWidth()) / 2, y + (tall - line.sets->implicitHeight()) / 2));
         y += tall;
     }
     y += 12;
@@ -159,7 +165,8 @@ void PickPage::rebuild() {
     for (const GymExercise& each : store_.exercises(workout_.id)) chosen << each.name.toLower();
     bool exact = false;
     const auto heading = [&](const QString& label) {
-        items_.push_back({new Text(label, type::text(20, QFont::Bold), colors::Ink, column()), 44});
+        items_.push_back({new Text(label, type::text(20, QFont::Bold), colors::Ink, column()), type::high(44)});
+        speakAsHeading(items_.back().item);
     };
     const auto row = [&](const QString& name) {
         auto* item = new Row(name, QString(), QString(), column());
@@ -212,13 +219,21 @@ void PickPage::geometryChange(const QRectF& next, const QRectF& previous) {
     constexpr double GAP = 5;
     double spare = wide - GAP * static_cast<double>(parts_.size() - 1);
     for (const Chip* chip : parts_) spare -= chip->textWidth();
+    double chips = 42;
+    if (type::scale() > 1 && spare < 14 * static_cast<double>(parts_.size())) {
+        for (Chip* chip : parts_) chip->setSize(QSizeF(chip->textWidth() + 24, 44));
+        chips = flow(parts_, 112, wide);
+        for (Chip* chip : parts_) chip->setX(chip->x() + touch::GUTTER);
+        spare = -1;
+    }
     double x = touch::GUTTER;
     for (Chip* chip : parts_) {
+        if (spare < 0) break;
         chip->setPosition(QPointF(x, 112));
         chip->setSize(QSizeF(chip->textWidth() + spare / static_cast<double>(parts_.size()), 42));
         x += chip->width() + GAP;
     }
-    setPinned(112);
+    setPinned(chips + 70);
     Page::geometryChange(next, previous);
 }
 
@@ -228,8 +243,10 @@ double PickPage::lay(double width) {
         const bool heading = qobject_cast<Text*>(each.item);
         if (heading && y > 0) y += 12;
         each.item->setPosition(QPointF(0, heading ? y + 8 : y));
-        if (!heading) each.item->setSize(QSizeF(width, each.height));
-        y += each.height;
+        auto* row = qobject_cast<Row*>(each.item);
+        const double high = row ? row->tall(width, each.height) : each.height;
+        if (!heading) each.item->setSize(QSizeF(width, high));
+        y += high;
     }
     return y;
 }
@@ -252,6 +269,7 @@ OwnPage::OwnPage(GymStore& store, const QString& from, std::int64_t exercise, QQ
 void OwnPage::build(const QString& name, ExerciseKind kind, const std::vector<Muscle>& main, const QString& button) {
     QQuickItem* in = column();
     title_ = new Paragraph(name, type::text(27, QFont::Bold), colors::Ink, in);
+    speakAsHeading(title_);
     counts_ = new Text(QStringLiteral("What do you count?"), type::text(16), colors::Ink2, in);
     kind_ = new Segments({QStringLiteral("Weight and reps"), QStringLiteral("Reps"), QStringLiteral("Time")}, in);
     kind_->select(static_cast<int>(kind));
@@ -277,13 +295,12 @@ void OwnPage::store(std::int64_t exercise) {
 double OwnPage::lay(double width) {
     double y = title_->wrap(width) + 8;
     counts_->setPosition(QPointF(0, y));
-    y += counts_->implicitHeight() + 8;
+    y += counts_->fit(width) + 8;
     kind_->setPosition(QPointF(0, y));
     kind_->setSize(QSizeF(width, 50));
     y += 50 + 22;
     hint_->setPosition(QPointF(0, y));
-    hint_->setWidth(width);
-    y += hint_->implicitHeight() + 12;
+    y += hint_->fit(width) + 12;
     y += flow(muscles_, y, width) + 20;
     add_->setPosition(QPointF(0, y));
     add_->setSize(QSizeF(width, 58));

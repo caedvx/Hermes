@@ -10,8 +10,10 @@
 #include "hermes/ui/anim/tween.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/scene/scroll_view.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
+#include <QAccessible>
 #include <QCoreApplication>
 #include <QLocale>
 #include <QPointer>
@@ -21,6 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <tuple>
 #include <utility>
 
 namespace hermes::gym {
@@ -31,24 +35,27 @@ namespace {
 
 constexpr double TOP = 12;
 constexpr double BARS = 84;
-constexpr double COUNT = 20;
-constexpr double NAME = 24;
 constexpr double FILTERS = 50;
 constexpr double ROW = 76;
 constexpr double MONTH = 40;
 constexpr double THUMB = 52;
 /// Rows are made this far outside the screen, so a fast finger finds them there.
 constexpr double NEAR = 400;
+// A screen reader steps from row to row and only finds those that are there.
+constexpr double NEAR_READ = 4000;
 constexpr double SLIDE = 26;
 /// A session this long was more likely two.
-constexpr std::int64_t LONGEST_MS = 6 * 3'600'000;
+
+/// The lines above and below a bar.
+double countHigh() { return 20 * type::sized(13) / 13; }
+double nameHigh() { return 24 * type::sized(12) / 12; }
 
 /// Shows the thumb for these muscles in `row` as soon as it is painted; each kind is painted once.
 void showThumb(Row* row, const FigureColours& colours) {
-    using Kind = std::pair<std::map<Muscle, double>, FigureLook>;
+    using Kind = std::tuple<std::map<Muscle, double>, FigureLook, bool>;
     static std::map<Kind, QImage> painted;
     static std::map<Kind, std::vector<QPointer<Row>>> waiting;
-    const Kind kind(colours.sets, colours.look);
+    const Kind kind(colours.sets, colours.look, colours.paint.light);
     if (const auto found = painted.find(kind); found != painted.end()) return row->setPicture(found->second, THUMB);
     row->setPicture({}, THUMB);
     std::vector<QPointer<Row>>& rows = waiting[kind];
@@ -88,14 +95,23 @@ public:
         : Pressable(parent),
           bar_(new RoundedRect(this)),
           count_(new Text(QString(), type::text(13, QFont::DemiBold), colors::Ink2, this)),
-          name_(new Text(QString(), type::text(12), colors::Ink3, this)) {}
-    void set(const QString& count, const QString& name, double part) {
+          name_(new Text(QString(), type::text(12), colors::Ink3, this)) {
+        speak(this, [this] {
+            return Speech{.name = QStringLiteral("%1, %2").arg(week_, count_->text().isEmpty() ? QStringLiteral("nothing") : count_->text()),
+                          .role = QAccessible::RadioButton,
+                          .on = on_,
+                          .press = [this] { emit clicked(); }};
+        });
+    }
+    void set(const QString& count, const QString& name, const QString& week, double part) {
+        week_ = week;
         count_->setText(count);
         name_->setText(name);
         part_ = part;
         place();
     }
     void setOn(bool on) {
+        on_ = on;
         bar_->setColor(on && part_ > 0 ? colors::Ink : colors::Bar);
         count_->setColor(on ? colors::Ink : colors::Ink2);
         name_->setColor(on ? colors::Ink : colors::Ink3);
@@ -111,19 +127,26 @@ protected:
 private:
     void place() {
         constexpr double GAP = 7;
-        const double most = std::max(0.0, height() - COUNT - NAME);
+        const double above = countHigh();
+        const double most = std::max(0.0, height() - above - nameHigh());
         const double tall = part_ > 0 ? std::max(6.0, most * part_) : 2;
-        const double top = COUNT + most - tall;
+        const double top = above + most - tall;
         bar_->setRadius(part_ > 0 ? std::min(5.0, tall / 2) : 1);
         bar_->setPosition(QPointF(GAP / 2, top));
         bar_->setSize(QSizeF(std::max(0.0, width() - GAP), tall));
-        count_->setPosition(QPointF((width() - count_->implicitWidth()) / 2, top - COUNT));
-        name_->setPosition(QPointF((width() - name_->implicitWidth()) / 2, COUNT + most + 6));
+        if (type::scale() > 1)
+            for (Text* text : {count_, name_}) text->setWidth(std::min(text->implicitWidth(), std::max(1.0, width() + (text == name_ ? 6 : -3))));
+        const auto left = [this](const Text* text) { return (width() - (type::scale() > 1 ? text->width() : text->implicitWidth())) / 2; };
+        count_->setPosition(QPointF(left(count_), top - above));
+        name_->setPosition(QPointF(left(name_), above + most + 6));
     }
     RoundedRect* bar_;
     Text* count_;
     Text* name_;
     double part_ = 0;
+    /// Its name in full, for a screen reader.
+    QString week_;
+    bool on_ = false;
 };
 
 HistoryPage::HistoryPage(const GymStore& store, const HistoryEntries& others, const QString& today, QQuickItem* parent)
@@ -150,8 +173,7 @@ HistoryPage::HistoryPage(const GymStore& store, const HistoryEntries& others, co
         session.source = i;
         // Only the bars need it, and they go no further back.
         if (session.day >= oldest) {
-            const std::int64_t took = store_.endedMs(session.day) - store_.startedMs(session.day);
-            session.activeMs = took > 0 && took < LONGEST_MS ? took : 0;
+            session.activeMs = store_.activeMs(session.day);
         }
         sessions_.push_back(session);
     }
@@ -172,6 +194,8 @@ HistoryPage::HistoryPage(const GymStore& store, const HistoryEntries& others, co
     filters_->select(0);
     connect(records_, &Pressable::clicked, this, &HistoryPage::openRecords);
     for (QQuickItem* each : {static_cast<QQuickItem*>(records_), static_cast<QQuickItem*>(filters_)}) each->setVisible(!sessions_.empty());
+    speakAsHeading(title_);
+    speakTogether({total_, span_});
     edge_->setColor(colors::Line);
     edge_->setZ(1);
     edge_->setVisible(false);
@@ -193,11 +217,11 @@ void HistoryPage::fill() {
         if (!shows(filter_, sessions_[i])) continue;
         if (const QString next = sessions_[i].day.first(7); next != month) {
             month = next;
-            lines_.push_back({y, MONTH, {}, monthText(QDate::fromString(sessions_[i].day, Qt::ISODate), now)});
-            y += MONTH;
+            lines_.push_back({y, type::high(MONTH), {}, monthText(QDate::fromString(sessions_[i].day, Qt::ISODate), now)});
+            y += lines_.back().height;
         }
-        lines_.push_back({y, ROW, i, {}});
-        y += ROW;
+        lines_.push_back({y, highOf(i), i, {}});
+        y += lines_.back().height;
     }
     empty_->setText(filter_ == HistoryFilter::Gym      ? QStringLiteral("Workouts you finish show up here.")
                     : filter_ == HistoryFilter::Cardio ? QStringLiteral("Runs, rides and walks you finish show up here.")
@@ -213,7 +237,7 @@ void HistoryPage::fill() {
                              : i == 0 || start.day() <= 7 ? QLocale(QLocale::English).toString(start, QStringLiteral("d MMM"))
                                                           : QString::number(start.day());
         const auto at = static_cast<std::size_t>(i);
-        bars_[at]->set(barText(filter_, totals_[at]), name, totals_[at].value / most);
+        bars_[at]->set(barText(filter_, totals_[at]), name, weekText(start, now), totals_[at].value / most);
         bars_[at]->setVisible(any);
     }
     total_->setVisible(any);
@@ -261,6 +285,8 @@ QStringList HistoryPage::head() const {
 }
 
 void HistoryPage::geometryChange(const QRectF& next, const QRectF& previous) {
+    // Enlarged words break elsewhere at another width.
+    if (type::scale() > 1 && next.width() != previous.width()) fill();
     placeHead();
     Page::geometryChange(next, previous);
 }
@@ -281,9 +307,13 @@ void HistoryPage::placeHead() {
     if (total_->isVisible()) {
         total_->setPosition(QPointF(left, y));
         span_->setPosition(QPointF(left + total_->implicitWidth() + 8, y + total_->implicitHeight() - span_->implicitHeight() - 3));
+        if (type::scale() > 1 && total_->implicitWidth() + 8 + span_->implicitWidth() > wide) {
+            span_->setPosition(QPointF(left, y + total_->implicitHeight()));
+            y += span_->fit(wide);
+        }
         y += total_->implicitHeight() + 14;
         // The list matters more on a low screen.
-        const double high = COUNT + std::clamp((height() - 400) * 0.23, 30.0, BARS) + NAME;
+        const double high = countHigh() + std::clamp((height() - 400) * 0.23, 30.0, BARS) + nameHigh();
         const double each = (wide + 7) / HISTORY_WEEKS;
         for (std::size_t i = 0; i < bars_.size(); ++i) {
             bars_[i]->setPosition(QPointF(left - 3.5 + each * static_cast<double>(i), y));
@@ -299,8 +329,7 @@ void HistoryPage::placeHead() {
 double HistoryPage::lay(double width) {
     if (lines_.empty()) {
         empty_->setPosition(QPointF(0, 6));
-        empty_->setWidth(width);
-        return 6 + empty_->implicitHeight();
+        return 6 + empty_->fit(width);
     }
     for (const auto& [line, item] : made_) item->setSize(QSizeF(width, lines_[line].height));
     makeNear();
@@ -309,8 +338,9 @@ double HistoryPage::lay(double width) {
 
 void HistoryPage::makeNear() {
     if (width() <= 0 || lines_.empty()) return;
-    const double top = view_->offset() - NEAR;
-    const double bottom = view_->offset() + view_->height() + NEAR;
+    const double near = QAccessible::isActive() ? NEAR_READ : NEAR;
+    const double top = view_->offset() - near;
+    const double bottom = view_->offset() + view_->height() + near;
     const auto first = std::ranges::lower_bound(lines_, top, {}, [](const Line& line) { return line.y + line.height; });
     const auto last = std::ranges::lower_bound(lines_, bottom, {}, &Line::y);
     const auto from = static_cast<std::size_t>(first - lines_.begin());
@@ -334,18 +364,35 @@ QQuickItem* HistoryPage::make(std::size_t at) {
     if (!line.session) {
         auto* holder = new QQuickItem(column());
         auto* name = new Text(line.month, type::text(14, QFont::DemiBold), colors::Ink3, holder);
+        speakAsHeading(name);
         name->setY(line.height - name->implicitHeight() - 4);
         return holder;
     }
     const HistorySession& session = sessions_[*line.session];
+    Row* row = rowOf(session);
+    if (session.cardio) {
+        const HistoryEntry& entry = others_[session.source];
+        row->setPicture(entry.picture, THUMB);
+        connect(row, &Pressable::clicked, this, [this, entry] { emit openEntry(entry); });
+    } else {
+        FigureColours colours{{}, figureLook(store_)};
+        for (const GymDay::Entry& entry : days_[session.source].entries)
+            for (const Muscle muscle : musclesOf(entry.name)) colours.sets[muscle] = 10;
+        showThumb(row, colours);
+        connect(row, &Pressable::clicked, this, [this, day = session.day] { emit openDay(day); });
+    }
+    row->setHairline(at + 1 < lines_.size() && lines_[at + 1].session);
+    return row;
+}
+
+/// A row with a session's words.
+Row* HistoryPage::rowOf(const HistorySession& session) const {
     const QString when = dayText(session.day, today_);
     Row* row = nullptr;
     if (session.cardio) {
         const HistoryEntry& entry = others_[session.source];
         row = new Row(entry.detail, when, entry.right, column());
         row->setRightDetail(entry.rightDetail);
-        row->setPicture(entry.picture, THUMB);
-        connect(row, &Pressable::clicked, this, [this, entry] { emit openEntry(entry); });
     } else {
         const GymDay& day = days_[session.source];
         QString title = store_.title(session.day);
@@ -353,19 +400,20 @@ QQuickItem* HistoryPage::make(std::size_t at) {
             title = day.entries.front().name;
             if (const auto more = day.entries.size() - 1) title += QStringLiteral(" +%1").arg(more);
         }
-        FigureColours colours{{}, figureLook(store_)};
-        for (const GymDay::Entry& entry : day.entries)
-            for (const Muscle muscle : musclesOf(entry.name)) colours.sets[muscle] = 10;
         row = new Row(title, when,
                       session.sets ? totalText(HistoryFilter::Gym, {.value = static_cast<double>(session.sets), .sessions = 1})
                                    : QStringLiteral("Warm-up"), column());
         if (session.grams > 0) row->setRightDetail(QStringLiteral("%1 %2").arg(wholeWeight(static_cast<double>(session.grams)), unitName()));
-        showThumb(row, colours);
-        connect(row, &Pressable::clicked, this, [this, day = session.day] { emit openDay(day); });
     }
     row->setRightStrong();
-    row->setHairline(at + 1 < lines_.size() && lines_[at + 1].session);
     return row;
+}
+
+double HistoryPage::highOf(std::size_t session) const {
+    if (type::scale() <= 1 || width() <= 0) return ROW;
+    const std::unique_ptr<Row> row(rowOf(sessions_[session]));
+    row->setPicture({}, THUMB);
+    return row->tall(columnWidth(), ROW);
 }
 
 const std::vector<Muscle>& HistoryPage::musclesOf(const QString& exercise) {

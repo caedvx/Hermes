@@ -8,6 +8,7 @@
 #include "hermes/ui/anim/tween.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/scene/picture.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QDate>
@@ -102,6 +103,8 @@ HomePage::HomePage(GymStore& store, const QString& day, std::int64_t chosen, QQu
     settings_ = new Key(Sign::Sliders, false, in);
     settings_->setBare();
     connect(settings_, &Key::struck, this, &HomePage::openSettings);
+    speakAsHeading(title_);
+    for (Text* each : {detail_, least_, most_, targetName_}) hush(each);
     figure_ = new Figure(in);
     labels_ = new QQuickItem(in);
     fade_ = new Tween(1, [this](double opacity) { labels_->setOpacity(opacity); }, this);
@@ -121,10 +124,15 @@ HomePage::HomePage(GymStore& store, const QString& day, std::int64_t chosen, QQu
     });
     new_ = new Key(Sign::Plus, false, in);
     new_->setBare();
+    speakAs(new_, QStringLiteral("New workout"));
     connect(new_, &Key::struck, this, &HomePage::newWorkout);
-    start_ = new Button(QString(), Button::Kind::Primary, in);
+    // Enlarged, the page may scroll, but never its button.
+    fixed_ = type::scale() > 1;
+    if (fixed_) setFoot(type::high(START) + 14);
+    QQuickItem* foot = fixed_ ? static_cast<QQuickItem*>(this) : in;
+    start_ = new Button(QString(), Button::Kind::Primary, foot);
     connect(start_, &Pressable::clicked, this, &HomePage::start);
-    ask_ = new Button(QStringLiteral("Ask"), Button::Kind::Neutral, in);
+    ask_ = new Button(QStringLiteral("Ask"), Button::Kind::Neutral, foot);
     connect(ask_, &Pressable::clicked, this, &HomePage::ask);
 
     const auto at = std::ranges::find(workouts_, chosen ? chosen : nextWorkout(store_, day_), &GymWorkout::id);
@@ -216,6 +224,8 @@ void HomePage::rebuildCallouts() {
         made.count = new Text(QString::number(found == week_.end() ? 0 : found->second), type::text(21, QFont::Bold),
                               lit ? colors::Ink : colors::Ink3, labels_);
         made.name = new Text(nameText(each.muscle), type::text(14), lit ? colors::Ink : colors::Ink3, labels_);
+        speakAs(made.count, QStringLiteral("%1, %2 sets in 7 days").arg(made.name->text(), made.count->text()));
+        hush(made.name);
         callouts_.push_back(made);
     }
     relay();
@@ -238,12 +248,29 @@ QString HomePage::planText(double width) const {
     return best;
 }
 
+double HomePage::planHeight(double width) {
+    plan_->setTitle(planText(width - 26));
+    return plan_->tall(width, INFO);
+}
+
 double HomePage::lay(double width) {
-    const double height = std::max(viewHeight(), HEADER + LEAST_STAGE + NAMES + INFO + START + 24);
     title_->setPosition(QPointF(0, 0));
     detail_->setPosition(QPointF(0, title_->implicitHeight() - 2));
     double x = detail_->implicitWidth() + 14;
-    const double middle = detail_->y() + detail_->implicitHeight() / 2;
+    double middle = detail_->y() + detail_->implicitHeight() / 2;
+    double header = HEADER;
+    if (type::scale() > 1) {
+        const double legend = least_->implicitWidth() + most_->implicitWidth() + (target_->isVisible() ? targetName_->implicitWidth() + 35 : 0) + 78;
+        // The scale takes a line of its own where the words beside it leave it no room.
+        if (x + legend > width) x = 0, middle += (detail_->implicitHeight() + least_->implicitHeight()) / 2;
+        header = std::max(header, middle + least_->implicitHeight() / 2 + 10);
+    }
+    const double names = type::high(NAMES);
+    const double go = fixed_ ? 0 : type::high(START);
+    const double info = plan_ ? planHeight(width) : INFO;
+    // Two rows of numbers never touch.
+    const double apart = std::max(58.0, type::sized(21) * 1.3 + type::sized(14) * 1.3 - 2);
+    const double height = std::max(viewHeight(), header + std::max(LEAST_STAGE, 3 * apart) + names + info + go + 24);
     least_->setPosition(QPointF(x, middle - least_->implicitHeight() / 2));
     x += least_->implicitWidth() + 6;
     for (RoundedRect* step : scale_) {
@@ -259,37 +286,36 @@ double HomePage::lay(double width) {
     settings_->setSize(QSizeF(touch::TARGET, touch::TARGET));
     settings_->setPosition(QPointF(width + 14 - touch::TARGET, 0));
 
-    double y = height - START;
-    start_->setPosition(QPointF(0, y));
+    double y = height - go;
+    const QPointF at = fixed_ ? QPointF(touch::GUTTER, footTop()) : QPointF(0, y);
     constexpr double ASK = 84;
-    start_->setSize(QSizeF(width - ASK - 10, START));
-    ask_->setPosition(QPointF(width - ASK, y));
-    ask_->setSize(QSizeF(ASK, START));
+    start_->setPosition(at);
+    start_->setSize(QSizeF(width - ASK - 10, type::high(START)));
+    ask_->setPosition(at + QPointF(width - ASK, 0));
+    ask_->setSize(QSizeF(ASK, type::high(START)));
     if (plan_) {
-        y -= INFO + 4;
-        plan_->setTitle(planText(width - 26));
+        y -= info + 4;
         plan_->setPosition(QPointF(0, y));
-        plan_->setSize(QSizeF(width, INFO));
+        plan_->setSize(QSizeF(width, info));
     }
-    y -= NAMES + (plan_ ? 2 : 14);
+    y -= names + (plan_ ? 2 : 14);
     names_->setPosition(QPointF(0, y));
-    names_->setSize(QSizeF(width - 44, NAMES));
+    names_->setSize(QSizeF(width - 44, names));
     new_->setSize(QSizeF(touch::TARGET, touch::TARGET));
     new_->setPosition(QPointF(width + 14 - touch::TARGET, y + 1));
 
-    const double top = HEADER - 8;
+    const double top = header - 8;
     const double stage = y - 12 - top;
     glow_->setPosition(QPointF(-touch::GUTTER, -12));
     glow_->setSize(QSizeF(width + 2 * touch::GUTTER, y + 12));
-    const double tall = std::min(stage - 8, (width - 150) * FIGURE_HIGH / FIGURE_WIDE);
+    const double tall = std::min(stage - 8, (width - 150 * std::max(1.0, type::scale())) * FIGURE_HIGH / FIGURE_WIDE);
     const double scale = tall / FIGURE_HIGH;
     figure_->setSize(QSizeF(FIGURE_WIDE * scale, tall));
     figure_->setPosition(QPointF((width - figure_->width()) / 2, top + (stage - tall) / 2));
     labels_->setPosition(QPointF(0, top));
     labels_->setSize(QSizeF(width, stage));
-    // On a low stage the upper two rows still keep apart.
-    constexpr double APART = 58;
-    const std::array rows{std::max(0.0, std::min(ROWS[0] * stage, ROWS[1] * stage - APART)), std::max(APART, ROWS[1] * stage), ROWS[2] * stage};
+    // On a low stage the rows still keep apart.
+    const std::array rows{std::max(0.0, std::min(ROWS[0] * stage, ROWS[1] * stage - apart)), std::max(apart, ROWS[1] * stage), std::max(type::scale() > 1 ? 2 * apart : 0, ROWS[2] * stage)};
     for (const Callout& each : callouts_) {
         const double at = rows[static_cast<std::size_t>(each.row)];
         const double count = each.count->implicitWidth();

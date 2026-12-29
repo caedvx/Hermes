@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "hermes/gym/figure.hpp"
+#include "hermes/ui/theme/theme.hpp"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -58,6 +59,30 @@ TEST_CASE("the figure stands on nothing, and turns") {
     CHECK(paintFigure(FIGURE_FRAMES / 2, {}) != front);
     CHECK(paintFigure(FIGURE_FRAMES, {}) == front);
     CHECK(paintFigure(-1, {}) == paintFigure(FIGURE_FRAMES - 1, {}));
+}
+
+TEST_CASE("on a light ground the figure is lighter, and its edge is soft and free of the black it was cut from") {
+    const QImage dark = paintFigure(36, {});
+    hermes::ui::colors::useScheme(true);
+    const FigureColours colours{{{Muscle::Chest, 10}}, FigureLook::Sculpted};
+    hermes::ui::colors::useScheme(false);
+    CHECK(FigureColours{{{Muscle::Chest, 10}}, FigureLook::Sculpted} != colours);
+    const QImage light = paintFigure(36, colours);
+    int soft = 0;
+    int black = 0;
+    double sums[2] = {};
+    for (int y = 0; y < FIGURE_HIGH; ++y)
+        for (int x = 0; x < FIGURE_WIDE; ++x) {
+            const QColor at = light.pixelColor(x, y);
+            sums[0] += dark.pixelColor(x, y).lightness();
+            sums[1] += at.lightness();
+            if (at.alpha() == 0 || at.alpha() == 255) continue;
+            ++soft;
+            if (at.alpha() > 60 && at.lightness() < 60) ++black;
+        }
+    CHECK(sums[1] > 1.2 * sums[0]);
+    CHECK(soft > 2000);
+    CHECK(black < soft / 50);
 }
 
 TEST_CASE("a turned figure comes to rest facing or turned away") {

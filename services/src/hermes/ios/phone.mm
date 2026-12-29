@@ -197,6 +197,8 @@ void remindAt(int number, qint64 atMs, const QString& title, const QString& text
     notifyAt([NSString stringWithFormat:@"hermes.plan.%d", number], atMs, title.toNSString(), text.toNSString());
 }
 
+double textScale() { return [UIFont preferredFontForTextStyle:UIFontTextStyleBody].pointSize / 17; }
+
 void tick() {
     UIView* view = top().view;
     if (!view) return;

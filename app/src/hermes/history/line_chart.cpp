@@ -2,6 +2,7 @@
 #include "hermes/history/line_chart.hpp"
 
 #include "hermes/ui/scene/picture.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
@@ -39,6 +40,9 @@ LineChart::LineChart(std::vector<Point> points, const std::function<QString(doub
     const bool years = points_.front().day.year() != points_.back().day.year();
     first_ = new Text(dateText(points_.front().day, years), type::text(13), colors::Ink3, this);
     last_ = new Text(dateText(points_.back().day, years), type::text(13), colors::Ink3, this);
+    const QString words = QStringLiteral("From %1 on %2 to %3 on %4, %5 at most")
+                              .arg(name(points_.front().value), first_->text(), name(points_.back().value), last_->text(), high_->text());
+    speak(this, [words] { return Speech{.name = words, .role = QAccessible::Graphic}; });
 }
 
 void LineChart::geometryChange(const QRectF& next, const QRectF& previous) {

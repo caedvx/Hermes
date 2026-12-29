@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "look.hpp"
+
 #include "hermes/gym/parts.hpp"
 #include "hermes/gym/toggle.hpp"
 #include "hermes/gym/undo_bar.hpp"
@@ -48,4 +50,27 @@ TEST_CASE("a word longer than the line breaks instead of running off the screen"
     words.wrap(200);
     CHECK(words.childItems().size() > 1);
     for (const QQuickItem* line : words.childItems()) CHECK(line->implicitWidth() <= 201);
+}
+
+TEST_CASE("small text grows with the phone's, large numbers do not, and a larger one never ends up smaller") {
+    namespace type = hermes::ui::type;
+    type::setScale(1.6);
+    CHECK(type::sized(14) == 14 * 1.6);
+    CHECK(type::sized(112) == 112);
+    for (int px = 12; px < 160; ++px) CHECK(type::sized(px + 1) > type::sized(px));
+    type::setScale(3);
+    CHECK(type::scale() == 1.6);
+    type::setScale(1);
+    CHECK(type::text(17).pixelSize() == 17);
+}
+
+TEST_CASE("a row whose words are enlarged gets higher instead of cutting them") {
+    Row row("Incline Dumbbell Bench Press", "3 sets, last 27.5 kg × 10, 10, 9", "2.5 kg more", nullptr);
+    CHECK(row.tall(350, 66) == 66);
+    atEveryScale([&](double scale, const QSizeF& size) {
+        Row large("Incline Dumbbell Bench Press", "3 sets, last 27.5 kg × 10, 10, 9", "2.5 kg more", nullptr);
+        large.setSize(QSizeF(size.width() - 40, large.tall(size.width() - 40, 66)));
+        if (scale > 1) CHECK(clashes(&large).isEmpty());
+        if (scale > 1) CHECK(large.height() > 66);
+    });
 }

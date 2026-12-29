@@ -8,6 +8,7 @@
 #include "hermes/gym/units.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/scene/picture.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QFontMetricsF>
@@ -40,7 +41,7 @@ SessionHead::SessionHead(const GymStore& store, const QString& day, const QStrin
         const GymSets counted = working(store.sets(day, each.id));
         const auto count = static_cast<double>(counted.size());
         sets += static_cast<int>(counted.size());
-        for (const auto& [number, set] : counted) lifted += static_cast<double>(set.grams.value_or(0)) * set.reps.value_or(0);
+        for (const auto& [number, set] : counted) lifted += static_cast<double>(liftedGrams(each.name, set));
         for (const Muscle muscle : store.muscles(each.id)) {
             colours.sets[muscle] += count;
             balance += (seenFromBehind(muscle) ? 1 : -1) * count;
@@ -52,9 +53,9 @@ SessionHead::SessionHead(const GymStore& store, const QString& day, const QStrin
     const auto fact = [&](const QString& number, const QString& unit) {
         facts_.push_back({new Text(number, type::text(30, QFont::Bold), colors::Ink, this),
                           new Text(unit, type::text(15), colors::Ink3, this)});
+        speakTogether({facts_.back().first, facts_.back().second});
     };
-    const std::int64_t minutes = (store.endedMs(day) - store.startedMs(day)) / 60'000;
-    if (store.startedMs(day) > 0 && minutes > 0 && minutes < 360) fact(QString::number(minutes), QStringLiteral("min"));
+    if (const std::int64_t minutes = store.activeMs(day) / 60'000; minutes > 0) fact(QString::number(minutes), QStringLiteral("min"));
     fact(QString::number(sets), sets == 1 ? QStringLiteral("set") : QStringLiteral("sets"));
     if (lifted > 0) fact(wholeWeight(lifted), QStringLiteral("%1 lifted").arg(unitName()));
 }
@@ -69,7 +70,7 @@ double SessionHead::lay(double width) {
     const double wide = width - left;
     delete titled_;
     const double size = fitted(title_, wide, TITLE, SMALLEST);
-    const QFont font = type::text(size, QFont::Bold);
+    const QFont font = type::exact(size, QFont::Bold);
     if (QFontMetricsF(font).horizontalAdvance(title_) <= wide) {
         titled_ = new Text(title_, font, colors::Ink, this);
         titled_->setHeight(titled_->implicitHeight());
@@ -79,17 +80,19 @@ double SessionHead::lay(double width) {
         titled_ = lines;
     }
     double y = 34;
+    speakAsHeading(titled_);
     titled_->setPosition(QPointF(left, y));
     y += titled_->height();
     if (!under_->text().isEmpty()) {
         under_->setPosition(QPointF(left, y));
-        under_->setWidth(wide);
-        y += under_->implicitHeight();
+        y += under_->fit(wide);
     }
     y += 14;
     for (const auto& [number, unit] : facts_) {
         number->setPosition(QPointF(left, y));
+        number->setWidth(wide);
         unit->setPosition(QPointF(left, y + number->implicitHeight() - 5));
+        unit->fit(wide);
         y += number->implicitHeight() + unit->implicitHeight() + 6;
     }
     setSize(QSizeF(width, std::max(STAGE, y)));
@@ -139,12 +142,12 @@ double SummaryPage::lay(double width) {
     double y = head_->lay(width) + 6;
     if (against_) {
         against_->setPosition(QPointF(0, y));
-        y += against_->implicitHeight() + 4;
+        y += against_->fit(width) + 4;
     }
     for (Row* row : rows_) {
         row->setPosition(QPointF(0, y));
-        row->setSize(QSizeF(width, 66));
-        y += 66;
+        row->setSize(QSizeF(width, row->tall(width, 66)));
+        y += row->height();
     }
     if (share_) {
         share_->setPosition(QPointF(0, y));

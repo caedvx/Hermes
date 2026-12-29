@@ -5,6 +5,7 @@
 #include "hermes/run/format.hpp"
 #include "hermes/ui/controls/text_area.hpp"
 #include "hermes/ui/controls/text_field.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 namespace hermes::run {
@@ -23,6 +24,10 @@ RunEditPage::RunEditPage(FixStore& store, const Recording& run, QQuickItem* pare
     noteName_ = new Text(QStringLiteral("Note"), type::text(14), colors::Ink3, in);
     note_ = new TextArea(QStringLiteral("How did it go?"), MOST_NOTE, in);
     note_->setText(run_.note);
+    speakAs(title_, titleName_->text());
+    speakAs(note_, noteName_->text());
+    hush(titleName_);
+    hush(noteName_);
     connect(title_, &TextField::submitted, title_, &TextField::leave);
     connect(title_, &TextField::edited, this, [this](const QString& typed) {
         const QString own = typed.simplified().left(MOST_TITLE);

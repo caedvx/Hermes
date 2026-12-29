@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "look.hpp"
+#include "voice.hpp"
+
 #include "hermes/friends/friends_screen.hpp"
 
 #include "hermes/account.hpp"
@@ -174,7 +177,7 @@ void rest(int ms) {
 /// What the phone saw last, on disk before the app starts.
 struct World {
     QTemporaryDir dir;
-    QJsonObject seen{{"me", json(ME)}, {"code", "K7QM2XRT"}, {"friends", list(std::vector{ELIN, OMAR})}};
+    QJsonObject seen{{"me", json(ME)}, {"code", "K7QM2XRT"}, {"friends", list(std::vector{ELIN, OMAR})}, {"listed", true}};
     GymStore gym{dir.filePath("gym.db")};
     FixStore runs{dir.filePath("runs.db")};
     std::unique_ptr<Account> account;
@@ -338,6 +341,7 @@ TEST_CASE("a name is asked for before anything else, and an empty one is not sen
     serve(server, world.seen);
     server.answers["GET /v1/me"] = {{"id", 1}, {"name", ""}, {"code", ""}};
     server.answers["GET /v1/friends"] = {{"friends", QJsonArray()}};
+    server.answers["GET /v1/sessions"] = {{"sessions", QJsonArray()}};
     world.open(true, server.url());
     CHECK(world.texts().contains("Getting your friends"));
     world.friends->refresh();
@@ -436,7 +440,7 @@ TEST_CASE("a row stays itself while news come in, and goes with its session") {
     clapped.claps = 1;
     page.show({entry(ran(SARA, 3000, 900'000, NOW)), entry(clapped)}, NOW);
     CHECK(row->isVisible());
-    CHECK(row->y() == FeedRow::HIGH);
+    CHECK(row->y() == 92);
     CHECK_FALSE(page.texts().contains("Omar did Legs"));
     page.show({}, NOW);
     CHECK(page.texts().contains("Nothing shared yet"));
@@ -763,11 +767,11 @@ TEST_CASE("coming into a window asks for news once") {
     world.screen->setParentItem(window.contentItem());
     wait([&] { return server.asked.size() >= 6; });
     rest(100);
-    CHECK(server.asked.size() == 6);
+    CHECK(server.asked.size() == 7);
     world.screen->setVisible(false);
     world.screen->setVisible(true);
     rest(100);
-    CHECK(server.asked.size() == 6);
+    CHECK(server.asked.size() == 7);
     world.screen->setParentItem(nullptr);
 }
 
@@ -788,7 +792,7 @@ TEST_CASE("the line under a session shares it and takes it back") {
                                                                     : world.gym.addExercise(world.gym.addWorkout("Push"), "Bench press");
     world.gym.save(day, exercise, 1, {80'000, 8}, QDateTime::currentMSecsSinceEpoch());
     gym::ShareRow row(*world.friends, world.gym.uid(day), [&] { world.friends->shareDay(day); }, nullptr);
-    row.setSize(QSizeF(350, gym::ShareRow::HIGH));
+    row.setSize(QSizeF(350, gym::ShareRow::high()));
     const auto text = [&] { return child<ui::Text>(&row)->text(); };
     const auto key = [&] { return child<ui::Button>(&row); };
     CHECK(text() == "Only you see this");
@@ -806,7 +810,7 @@ TEST_CASE("without friends the line under a session leads to them") {
     world.open();
     int asked = 0;
     gym::ShareRow row(*world.friends, "some-day", [] { FAIL("nothing to share with"); }, nullptr);
-    row.setSize(QSizeF(350, gym::ShareRow::HIGH));
+    row.setSize(QSizeF(350, gym::ShareRow::high()));
     QObject::connect(&row, &gym::ShareRow::openFriends, [&] { ++asked; });
     emit child<ui::Button>(&row)->clicked();
     CHECK(asked == 1);
@@ -815,6 +819,79 @@ TEST_CASE("without friends the line under a session leads to them") {
 // ---------------------------------------------------------------- for looking at
 
 /// SHOT=feed|session|run|board|plans|plan|people|first|... SIZE=390x780: a real window to capture, up for some seconds.
+TEST_CASE("large text cuts nothing and covers nothing among friends") {
+    atEveryScale([](double scale, const QSizeF& size) {
+        QQuickWindow window;
+        World world;
+        const std::int64_t now = QDateTime::currentMSecsSinceEpoch();
+        SharedSession run = ran(ELIN, 10'020, 3'100'000, now - 40 * MINUTE);
+        run.claps = 3;
+        run.comments = 2;
+        SharedSession mine = lifted(ME, "Upper body and arms", now - 30 * HOUR);
+        mine.claps = 12;
+        SharedSession ride = ran(LONG, 104'300, 13'500'000, now - 50 * HOUR);
+        ride.sport = Sport::Ride;
+        const auto standing = [](const Friend& who, double value) { return QJsonObject{{"who", json(who)}, {"value", value}}; };
+        const QJsonArray time{standing(OMAR, 322.0 * MINUTE), standing(ME, 259.0 * MINUTE), standing(ELIN, 88.0 * MINUTE)};
+        world.seen["friends"] = list(std::vector{ELIN, OMAR, JONAS, SARA});
+        world.seen["feed"] = list(std::vector{run, mine, ride});
+        world.seen["boards"] = QJsonObject{{"time", time}};
+        world.seen["challenges"] = QJsonArray{QJsonObject{{"id", 1}, {"title", "January hours"}, {"measure", "time"}, {"start", static_cast<qint64>(now - 2 * DAY)},
+                                                          {"end", static_cast<qint64>(now + 5 * DAY)}, {"mine", true}, {"joined", true}, {"standings", time}}};
+        world.seen["comments"] = QJsonObject{{run.uid, QJsonArray{QJsonObject{{"id", 1}, {"who", json(OMAR)}, {"text", "How was the wind out there?"}, {"at", static_cast<qint64>(now - HOUR)}},
+                                                                  QJsonObject{{"id", 2}, {"who", json(ME)}, {"text", "Fine"}, {"at", static_cast<qint64>(now - HOUR)}}}}};
+        const std::vector<PlannedExercise> work{{"Romanian deadlift", 4}, {"Squat", 5}};
+        world.seen["plans"] = list(std::vector<Plan>{{1, OMAR, "Legs with Omar", now + 2 * DAY, false, Sport::Run, 0, work, {OMAR, JONAS, ME}, true},
+                                                     {2, ELIN, "Long run", now + 5 * DAY, true, Sport::Run, 15'000, {}, {ELIN, SARA}, false}});
+        world.open();
+        world.screen->setParentItem(window.contentItem());
+        world.screen->setSize(size);
+        const auto look = [&](const char* name) {
+            INFO(name << " at " << scale << " on " << size.width());
+            QStringList wrong = clashes(world.screen->page());
+            // Long names give way.
+            wrong.removeIf([](const QString& each) { return each.startsWith(QStringLiteral("cut: Max")) || each.startsWith(QStringLiteral("cut: You did")); });
+            CHECK(wrong.join("; ").toStdString() == "");
+            world.screen->page()->setOpacity(1);
+            if (scale == 1) CHECK(Reader(window).wrong().join("; ").toStdString() == "");
+        };
+        look("feed");
+        if (scale == 1) {
+            const Reader reader(window);
+            const QString row = "Elin ran 10.0 km, " + reader.names().filter("Elin ran").first().section(", ", 1);
+            CHECK(row.endsWith("40 min ago, 2 comments"));
+            CHECK(reader.act("Clap, 3 claps"));
+            CHECK(reader.find("Clap, 4 claps")->state().checked);
+            CHECK(reader.act(row));
+            world.screen->page()->setOpacity(1);
+            CHECK(reader.names().first() == "Back, Friends");
+            CHECK(reader.names().filter("Omar, 1 h ago, How was the wind out there?").size() == 1);
+            CHECK(reader.act("Back, Friends"));
+            world.screen->page()->setOpacity(1);
+        }
+        world.press("7 days");
+        look("board");
+        world.press("New");
+        look("challenge");
+        world.screen->goBack();
+        world.press("Plans");
+        look("plans");
+        world.press("New");
+        look("plan form");
+        world.press("Cardio");
+        look("ride form");
+        world.screen->goBack();
+        world.screen->showPeople();
+        look("people");
+        world.screen->showSession(run.uid);
+        look("run");
+        world.screen->showSession(mine.uid);
+        look("workout");
+        world.screen->showPlan(1);
+        look("plan");
+    });
+}
+
 TEST_CASE("show a page", "[.show]") {
     ui::type::loadFonts();
     const QString what = qEnvironmentVariable("SHOT", "feed");
@@ -911,7 +988,7 @@ TEST_CASE("show a page", "[.show]") {
         const auto row = [&](const QString& uid, const std::function<void()>& share) {
             rows.push_back(std::make_unique<gym::ShareRow>(*world.friends, uid, share, window.contentItem()));
             rows.back()->setPosition(QPointF(20, 20 + 70 * static_cast<double>(rows.size())));
-            rows.back()->setSize(QSizeF(size[0].toInt() - 52, gym::ShareRow::HIGH));
+            rows.back()->setSize(QSizeF(size[0].toInt() - 52, gym::ShareRow::high()));
         };
         row("another", {});
         row(world.gym.uid(day), {});

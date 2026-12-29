@@ -3,6 +3,7 @@
 
 #include "hermes/ui/scene/pressable.hpp"
 #include "hermes/ui/scene/rounded_rect.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
@@ -16,7 +17,8 @@ namespace hermes::proof {
 using namespace hermes::ui;
 
 namespace {
-constexpr double BAR = 64;
+/// As high as its words need.
+double barHigh() { return 64 + 16 * (type::sized(12) / 12 - 1); }
 }
 
 double keyboardEdge(double height, double safeBottom, const QRectF& keyboard) {
@@ -41,8 +43,13 @@ public:
     TabButton(const QString& name, gym::Sign sign, QQuickItem* parent)
         : Pressable(parent),
           sign_(new gym::Glyph(sign, 22, colors::Ink3, this)),
-          label_(new Text(name, type::text(12, QFont::DemiBold), colors::Ink3, this)) {}
+          label_(new Text(name, type::text(12, QFont::DemiBold), colors::Ink3, this)) {
+        speak(this, [this] {
+            return Speech{.name = label_->text(), .role = QAccessible::RadioButton, .on = shown_, .press = [this] { emit clicked(); }};
+        });
+    }
     void setShown(bool shown) {
+        shown_ = shown;
         label_->setColor(shown ? colors::Ink : colors::Ink3);
         sign_->setColor(shown ? colors::Ink : colors::Ink3);
     }
@@ -51,12 +58,14 @@ protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override {
         Pressable::geometryChange(next, previous);
         sign_->setPosition(QPointF((next.width() - sign_->width()) / 2, 11));
-        label_->setPosition(QPointF((next.width() - label_->implicitWidth()) / 2, 38));
+        if (type::scale() > 1) label_->setWidth(std::min(label_->implicitWidth(), std::max(1.0, next.width() - 4)));
+        label_->setPosition(QPointF((next.width() - (label_->width() > 0 ? label_->width() : label_->implicitWidth())) / 2, 38));
     }
 
 private:
     gym::Glyph* sign_;
     Text* label_;
+    bool shown_ = false;
 };
 
 ProofWindow::ProofWindow() : line_(new RoundedRect(contentItem())) {
@@ -64,6 +73,7 @@ ProofWindow::ProofWindow() : line_(new RoundedRect(contentItem())) {
     setColor(colors::Ground);
     setFlag(Qt::ExpandedClientAreaHint);
     line_->setColor(colors::Line);
+    makeReadable(this);
     connect(this, &QWindow::safeAreaMarginsChanged, this, &ProofWindow::place);
     const QInputMethod* input = QGuiApplication::inputMethod();
     connect(input, &QInputMethod::keyboardRectangleChanged, this, &ProofWindow::place);
@@ -113,12 +123,13 @@ void ProofWindow::resizeEvent(QResizeEvent* event) {
 }
 
 void ProofWindow::place() {
-    if (tabs_.empty()) return;
+    // While it is filled again the shown tab may still be to come.
+    if (shown_ >= static_cast<int>(tabs_.size())) return;
     const QMarginsF safe = safeAreaMargins();
     const double wide = width() - safe.left() - safe.right();
     // While typing the page gets the tabs' room.
     const std::optional<double> keyboard = keyboardTop(*this);
-    const double barTop = height() - safe.bottom() - BAR;
+    const double barTop = height() - safe.bottom() - barHigh();
     const bool immersed = tabs_[static_cast<std::size_t>(shown_)].immersed;
     const bool bar = !keyboard && !immersed;
     const double pageBottom = keyboard.value_or(immersed ? height() - safe.bottom() : barTop);
@@ -131,7 +142,7 @@ void ProofWindow::place() {
         tabs_[i].page->setSize(QSizeF(wide, pageBottom - safe.top()));
         tabs_[i].button->setVisible(bar);
         tabs_[i].button->setPosition(QPointF(safe.left() + each * static_cast<double>(i), barTop));
-        tabs_[i].button->setSize(QSizeF(each, BAR));
+        tabs_[i].button->setSize(QSizeF(each, barHigh()));
     }
     emit laidOut(keyboard);
 }

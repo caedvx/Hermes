@@ -9,6 +9,7 @@
 #include "hermes/map/map_item.hpp"
 #include "hermes/ui/controls/text_area.hpp"
 #include "hermes/ui/scene/picture.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QLocale>
@@ -73,15 +74,14 @@ public:
           figure_(new gym::Figure(this)),
           title_(titleOf(session)),
           by_(new Text(byline(session, nowMs), type::text(15), colors::Ink2, this)) {
-        // The light is painted for the dark.
         glow_->setImage(gym::stageLight());
-        glow_->setVisible(!colors::light());
         figure_->setColours(coloursOf(session.muscles, look));
         double balance = 0;
         for (const auto& [muscle, sets] : session.muscles) balance += gym::seenFromBehind(muscle) ? sets : -sets;
         figure_->showBack(balance > 0, false);
         for (const auto& [value, unit] : factsOf(session))
             facts_.push_back({new Text(value, type::text(30, QFont::Bold), colors::Ink, this), new Text(unit, type::text(15), colors::Ink3, this)});
+        for (const auto& [value, unit] : facts_) speakTogether({value, unit});
     }
     double place(double width) {
         glow_->setPosition(QPointF(-touch::GUTTER - width * 0.22, -12));
@@ -93,21 +93,23 @@ public:
         if (width != width_) {
             width_ = width;
             delete words_;
-            double size = 29;
-            for (const QString& word : title_.split(QLatin1Char(' '))) size = std::min(size, gym::fitted(word, width - left, size, 17));
+            double size = type::sized(29);
+            for (const QString& word : title_.split(QLatin1Char(' '))) size = std::min(size, gym::fitted(word, width - left, 29, 17));
             // Many words are set smaller, so the numbers under them stay on the stage.
-            if (title_.size() > 24) size = std::min(size, 20.0);
-            words_ = new Words(title_, type::text(size, QFont::Bold), colors::Ink, this);
+            if (title_.size() > 24) size = std::min(size, type::sized(20));
+            words_ = new Words(title_, type::exact(size, QFont::Bold), colors::Ink, this);
             words_->wrap(width - left);
+            speakAsHeading(words_);
         }
         double y = 24;
         words_->setPosition(QPointF(left, y));
         y += words_->height() + 2;
         by_->setPosition(QPointF(left, y));
-        by_->setWidth(width - left);
-        y += by_->implicitHeight() + 12;
+        y += by_->fit(width - left) + 12;
         for (const auto& [value, unit] : facts_) {
             value->setPosition(QPointF(left, y));
+            value->setWidth(width - left);
+            unit->fit(width - left);
             unit->setPosition(QPointF(left, y + value->implicitHeight() - 5));
             y += value->implicitHeight() + unit->implicitHeight() + 4;
         }
@@ -217,6 +219,7 @@ void SessionPage::addFacts() {
     std::vector<std::pair<Text*, Text*>> all;
     for (const auto& [value, unit] : factsOf(session_))
         all.push_back({new Text(value, type::text(27, QFont::Bold), colors::Ink, line), new Text(unit, type::text(14), colors::Ink3, line)});
+    for (const auto& [value, unit] : all) speakTogether({value, unit});
     add(line, 14, [line, all](double width) {
         constexpr double LEAST = 14;
         constexpr double SMALLEST = 22;
@@ -275,17 +278,19 @@ void SessionPage::addSplits() {
         bar->setRadius(5);
         bar->setColor(top ? colors::Accent : colors::Bar);
         auto* time = new Text(timeText(km[i]), type::text(15, QFont::DemiBold), top ? colors::Ink : colors::Ink2, line);
+        speakAs(name, QStringLiteral("Kilometre %1, %2%3").arg(i + 1).arg(time->text(), top ? QStringLiteral(", fastest") : QString()));
+        hush(time);
         const double part = static_cast<double>(fastest) / static_cast<double>(std::max(fastest, km[i]));
         add(line, std::exchange(before, 0), [=](double width) {
-            constexpr double HIGH = 32;
-            constexpr double NAME = 38;
-            constexpr double TIME = 60;
-            name->setPosition(QPointF(0, (HIGH - name->implicitHeight()) / 2));
-            bar->setPosition(QPointF(NAME, (HIGH - 16) / 2));
-            bar->setSize(QSizeF(std::max(10.0, (width - NAME - TIME) * part), 16));
-            time->setPosition(QPointF(width - time->implicitWidth(), (HIGH - time->implicitHeight()) / 2));
-            line->setSize(QSizeF(width, HIGH));
-            return HIGH;
+            const double high = type::high(32);
+            const double left = 38 * type::sized(14) / 14;
+            const double right = 60 * type::sized(15) / 15;
+            name->setPosition(QPointF(0, (high - name->implicitHeight()) / 2));
+            bar->setPosition(QPointF(left, (high - 16) / 2));
+            bar->setSize(QSizeF(std::max(10.0, (width - left - right) * part), 16));
+            time->setPosition(QPointF(width - time->implicitWidth(), (high - time->implicitHeight()) / 2));
+            line->setSize(QSizeF(width, high));
+            return high;
         });
     }
 }
@@ -294,6 +299,7 @@ void SessionPage::addComments(const std::vector<Comment>& comments) {
     auto* top = new QQuickItem(column());
     auto* words = new Text(comments.empty() ? QStringLiteral("No comments yet") : QStringLiteral("Comments"),
                            type::text(20, QFont::Bold), colors::Ink, top);
+    speakAsHeading(words);
     auto* clap = new ClapKey(top);
     clap->show(session_.claps, session_.clapped, session_.who.me);
     connect(clap, &ClapKey::clapped, this, &SessionPage::clapped);
@@ -301,7 +307,7 @@ void SessionPage::addComments(const std::vector<Comment>& comments) {
         clap->setSize(QSizeF(clap->implicitWidth(), touch::TARGET));
         clap->setPosition(QPointF(width - clap->width() + 8, 0));
         words->setPosition(QPointF(0, (touch::TARGET - words->implicitHeight()) / 2));
-        words->setWidth(clap->x() - 8);
+        words->setWidth(clap->isVisible() ? clap->x() - 8 : width);
         top->setSize(QSizeF(width, touch::TARGET));
         return touch::TARGET;
     });
@@ -310,11 +316,13 @@ void SessionPage::addComments(const std::vector<Comment>& comments) {
         auto* who = new Text(nameText(each.who), type::text(15, QFont::DemiBold), colors::Ink, line);
         auto* when = new Text(whenText(each.atMs, nowMs_), type::text(14), colors::Ink3, line);
         auto* text = new Words(each.text, type::text(16), colors::Ink2, line);
+        speakWhole(line);
         // One's own words, and everything under one's own session.
         TwiceButton* remove = nullptr;
         if (each.who.me || session_.who.me) {
             remove = new TwiceButton(QStringLiteral("Delete"), QStringLiteral("Tap again"), line);
             connect(remove, &TwiceButton::confirmed, this, [this, id = each.id] { emit commentRemoved(id); });
+            speakAbout(remove, QStringLiteral("comment by %1").arg(who->text()));
         }
         add(line, 2, [=](double width) {
             double end = width;

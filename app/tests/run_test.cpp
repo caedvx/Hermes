@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "look.hpp"
+#include "voice.hpp"
+
 #include "hermes/history/history_page.hpp"
 #include "hermes/run/chart.hpp"
 #include "hermes/run/edit_page.hpp"
@@ -26,6 +29,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <catch2/catch_test_macros.hpp>
 
@@ -360,6 +364,71 @@ TEST_CASE("three long facts stay on a narrow phone") {
     }
     CHECK(most > 200);
     CHECK(most <= 300.5);
+}
+
+TEST_CASE("large text cuts nothing and covers nothing around a run") {
+    atEveryScale([](double scale, const QSizeF& size) {
+        QQuickWindow window;
+        const auto look = [&](const QQuickItem* item, const char* name) {
+            INFO(name << " at " << scale << " on " << size.width());
+            CHECK(clashes(item).join("; ").toStdString() == "");
+            if (scale == 1) CHECK(Reader(window).wrong().join("; ").toStdString() == "");
+        };
+        QTemporaryDir dir;
+        FixStore store(dir.filePath("proof.db"));
+        const std::int64_t now = QDateTime::currentMSecsSinceEpoch();
+        const Recording climbed = kept(store, Sport::Hike, now - 90'000'000, 9'000, 1.4, "Up the long hill and down again");
+        kept(store, Sport::Run, now - 86'400'000, 4'200, 3);
+        ReplaySource source(hilly(1000, 4000, 3), 2000);
+        Recorder recorder(store, source);
+        RunScreen screen(store, recorder);
+        screen.setParentItem(window.contentItem());
+        screen.setSize(size);
+        look(&screen, "start");
+        screen.choose(Sport::Hike);
+        look(&screen, "hike");
+        screen.choose(Sport::Ride);
+        look(&screen, "nothing yet");
+        screen.choose(Sport::Run);
+        screen.press();
+        REQUIRE(waitFor([&] { return recorder.report().meters > 1000; }));
+        look(&screen, "live");
+        screen.press();
+        look(&screen, "paused");
+        screen.finish();
+        screen.setVisible(false);
+        RunPage page(store, climbed, "History", window.contentItem());
+        page.setSize(size);
+        look(&page, "page");
+        emit page.action();
+        look(&page, "edit");
+    });
+}
+
+TEST_CASE("a run can be recorded and read by ear") {
+    QTemporaryDir dir;
+    FixStore store(dir.filePath("proof.db"));
+    ReplaySource source(hilly(1000, 4000, 3), 2000);
+    Recorder recorder(store, source);
+    QQuickWindow window;
+    RunScreen screen(store, recorder, window.contentItem());
+    screen.setSize(QSizeF(390, 760));
+    const Reader reader(window);
+    CHECK(reader.find("Run")->role() == QAccessible::Heading);
+    REQUIRE(reader.act("Start run"));
+    REQUIRE(waitFor([&] { return recorder.report().meters > 2500; }));
+    CHECK(reader.names().filter(QRegularExpression("^[0-9.]+ km$")).size() == 1);
+    REQUIRE(reader.act("Pause"));
+    CHECK(recorder.paused());
+    REQUIRE(reader.act("Finish"));
+    CHECK_FALSE(recorder.active());
+    // The run's page lies over the start, which is out of reach.
+    CHECK_FALSE(reader.find("Start run"));
+    CHECK(reader.names().first() == "Back, Run");
+    CHECK(reader.names().filter(QRegularExpression("^Pace from .* per km over .* km$")).size() == 1);
+    CHECK(reader.names().filter(QRegularExpression("^Kilometre [12], [0-9:]+(, fastest)?$")).size() == 2);
+    REQUIRE(reader.act("Back, Run"));
+    CHECK(reader.find("Start run"));
 }
 
 TEST_CASE("speeds, heights and titles read as people write them") {

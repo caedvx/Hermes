@@ -26,7 +26,8 @@ class Chart : public QQuickItem {
 public:
     /// `rate` is in milliseconds per kilometre, drawn as kilometres an hour with `speed`.
     Chart(std::vector<Sample> rate, std::vector<Sample> ground, double meters, bool speed, QQuickItem* parent);
-    static constexpr double HIGH = 172;
+    /// The height it asks for.
+    static double high();
     /// Reads this place as a finger would.
     void read(double meters);
     void leave();

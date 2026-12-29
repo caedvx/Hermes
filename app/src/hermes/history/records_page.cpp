@@ -6,6 +6,7 @@
 #include "hermes/gym/parts.hpp"
 #include "hermes/gym/units.hpp"
 #include "hermes/history/line_chart.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <algorithm>
@@ -56,6 +57,7 @@ RecordsPage::RecordsPage(const GymStore& store, const CardioRecords& cardio, con
     setBack(QStringLiteral("History"));
     QQuickItem* in = column();
     auto* title = new Text(QStringLiteral("Records"), type::text(29, QFont::Bold), colors::Ink, in);
+    speakAsHeading(title);
     blocks_.push_back({title, 0, title->implicitHeight()});
 
     const auto row = [&](const QString& name, const QString& detail, const QString& right) {
@@ -133,6 +135,7 @@ RecordsPage::RecordsPage(const GymStore& store, const CardioRecords& cardio, con
 
 void RecordsPage::heading(const QString& text) {
     auto* made = new Text(text, type::text(20, QFont::Bold), colors::Ink, column());
+    speakAsHeading(made);
     blocks_.push_back({made, 22, made->implicitHeight() + 4});
 }
 
@@ -146,8 +149,11 @@ double RecordsPage::lay(double width) {
     for (const Block& block : blocks_) {
         y += block.above;
         block.item->setPosition(QPointF(0, y));
-        block.item->setSize(QSizeF(width, block.height));
-        y += block.height;
+        double high = block.height;
+        if (auto* row = qobject_cast<Row*>(block.item)) high = row->tall(width, high);
+        else if (auto* text = qobject_cast<Text*>(block.item); text && type::scale() > 1) high = text->fit(width) + 4;
+        block.item->setSize(QSizeF(width, high));
+        y += high;
     }
     return y;
 }
@@ -196,6 +202,7 @@ ExerciseHistoryPage::ExerciseHistoryPage(const GymStore& store, std::int64_t exe
     QQuickItem* in = column();
     const QString name = store.name(exercise);
     title_ = new Text(name, type::text(29, QFont::Bold), colors::Ink, in);
+    speakAsHeading(title_);
 
     struct Done {
         QString day;
@@ -263,12 +270,14 @@ ExerciseHistoryPage::ExerciseHistoryPage(const GymStore& store, std::int64_t exe
         }
         if (points.size() < 2 || points.size() * 2 < done.size()) continue;
         chartName_ = new Text(QLatin1StringView(way.name), type::text(20, QFont::Bold), colors::Ink, in);
+        speakAsHeading(chartName_);
         chartHint_ = new Text(QStringLiteral("Best of each session"), type::text(14), colors::Ink3, in);
         chart_ = new LineChart(std::move(points), way.text, in);
         break;
     }
 
     lastName_ = new Text(done.size() > 1 ? QStringLiteral("Last sessions") : QStringLiteral("Last session"), type::text(20, QFont::Bold), colors::Ink, in);
+    speakAsHeading(lastName_);
     for (const Done& each : done) {
         if (sessions_.size() == LAST) break;
         GymSets sets;
@@ -281,28 +290,27 @@ ExerciseHistoryPage::ExerciseHistoryPage(const GymStore& store, std::int64_t exe
 }
 
 double ExerciseHistoryPage::lay(double width) {
-    title_->setFont(type::text(fitted(title_->text(), width, 29, 20), QFont::Bold));
+    title_->setFont(type::exact(fitted(title_->text(), width, 29, 20), QFont::Bold));
     title_->setWidth(width);
     double y = title_->implicitHeight() + 10;
     if (empty_) {
         empty_->setPosition(QPointF(0, y));
-        empty_->setWidth(width);
-        return y + empty_->implicitHeight();
+        return y + empty_->fit(width);
     }
     for (QQuickItem* row : bests_) {
         row->setPosition(QPointF(0, y));
-        row->setSize(QSizeF(width, ROW));
-        y += ROW;
+        row->setSize(QSizeF(width, static_cast<Row*>(row)->tall(width, ROW)));
+        y += row->height();
     }
     if (chart_) {
         y += 20;
         chartName_->setPosition(QPointF(0, y));
-        y += chartName_->implicitHeight();
+        y += chartName_->fit(width);
         chartHint_->setPosition(QPointF(0, y));
-        y += chartHint_->implicitHeight() + 12;
+        y += chartHint_->fit(width) + 12;
         chart_->setPosition(QPointF(0, y));
-        chart_->setSize(QSizeF(width, CHART));
-        y += CHART;
+        chart_->setSize(QSizeF(width, type::high(CHART)));
+        y += chart_->height();
     }
     y += 24;
     lastName_->setPosition(QPointF(0, y));

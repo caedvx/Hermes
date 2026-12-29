@@ -3,6 +3,7 @@
 
 #include "hermes/gym/format.hpp"
 #include "hermes/ui/anim/tween.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QCoreApplication>
@@ -69,7 +70,7 @@ double muscleLevel(double sets) { return sets <= 0 ? 0 : std::min(1.0, 0.18 + 0.
 
 QColor muscleColour(double sets) {
     const double level = muscleLevel(sets);
-    const QColor idle(0x4A, 0x51, 0x56);
+    const QColor idle = ui::colors::FigureIdle;
     const auto of = [&](int from, int to) { return static_cast<int>(std::lround(from + (to - from) * level)); };
     const QColor worked = ui::colors::Accent;
     return {of(idle.red(), worked.red()), of(idle.green(), worked.green()), of(idle.blue(), worked.blue())};
@@ -83,14 +84,17 @@ QImage paintFigure(int frame, const FigureColours& colours) {
     const QImage light = load(QStringLiteral("light%1.jpg").arg(number));
     const QImage parts = load(QStringLiteral("parts%1.png").arg(number));
     const bool flat = colours.look == FigureLook::Flat;
-    const Rgb idle = flat ? Rgb{104, 114, 120} : Rgb{112, 122, 129};
-    const Rgb worked{static_cast<float>(ui::colors::Accent.red()), static_cast<float>(ui::colors::Accent.green()),
-                     static_cast<float>(ui::colors::Accent.blue())};
+    const FigurePaint& paint = colours.paint;
+    const auto rgb = [](const QColor& from, float part = 1) {
+        return Rgb{part * static_cast<float>(from.red()), part * static_cast<float>(from.green()), part * static_cast<float>(from.blue())};
+    };
+    // The flat look has no light to brighten it, nor shadows to darken it.
+    const Rgb idle = flat && !paint.light ? Rgb{104, 114, 120} : rgb(paint.muscle, flat ? 1.06F : 1);
+    const Rgb skin = flat && !paint.light ? Rgb{72, 80, 85} : rgb(paint.skin, flat ? 1.06F : 1);
+    const Rgb worked = rgb(paint.worked);
+    const Rgb target = rgb(paint.target);
 
-    const Rgb target{static_cast<float>(ui::colors::Target.red()), static_cast<float>(ui::colors::Target.green()),
-                     static_cast<float>(ui::colors::Target.blue())};
-
-    std::array<Rgb, GROUPS.size() + 1> group{flat ? Rgb{72, 80, 85} : Rgb{84, 92, 98}};
+    std::array<Rgb, GROUPS.size() + 1> group{skin};
     for (std::size_t i = 0; i < GROUPS.size(); ++i) {
         const auto found = colours.sets.find(GROUPS[i]);
         const double level = muscleLevel(found == colours.sets.end() ? 0 : found->second);
@@ -112,6 +116,30 @@ QImage paintFigure(int frame, const FigureColours& colours) {
         const uchar below = parts.constScanLine(std::min(2 * y + 3, 2 * FIGURE_HIGH - 1))[2 * x];
         return here && ((right && right != here) || (below && below != here));
     };
+    // Most sides were cut without soft edges, over black. On a light ground both show, so there the samples say how
+    // much of a pixel is covered, and a pixel at the edge takes its light from those further in.
+    const auto covered = [&](int x, int y) {
+        constexpr std::array WEIGHTS{1, 3, 3, 1};
+        int sum = 0;
+        for (int i = 0; i < 4; ++i) {
+            const int row = 2 * y - 1 + i;
+            if (row < 0 || row >= 2 * FIGURE_HIGH) continue;
+            const uchar* samples = parts.constScanLine(row);
+            for (int j = 0; j < 4; ++j)
+                if (const int at = 2 * x - 1 + j; at >= 0 && at < 2 * FIGURE_WIDE && samples[at])
+                    sum += WEIGHTS[static_cast<std::size_t>(i)] * WEIGHTS[static_cast<std::size_t>(j)];
+        }
+        return sum;
+    };
+    constexpr int WHOLE = 64;
+    const auto lightInside = [&](int x, int y) {
+        float sum = 0;
+        float count = 0;
+        for (int v = std::max(0, y - 2); v <= std::min(FIGURE_HIGH - 1, y + 2); ++v)
+            for (int u = std::max(0, x - 2); u <= std::min(FIGURE_WIDE - 1, x + 2); ++u)
+                if (covered(u, v) == WHOLE) sum += lightAt(u, v), ++count;
+        return count > 0 ? sum / count : lightAt(x, y);
+    };
     for (int y = 0; y < FIGURE_HIGH; ++y) {
         const uchar* shine = light.constScanLine(y);
         const uchar* cover = parts.constScanLine(2 * FIGURE_HIGH + y);
@@ -119,7 +147,9 @@ QImage paintFigure(int frame, const FigureColours& colours) {
         const uchar* lower = parts.constScanLine(2 * y + 1);
         auto* line = reinterpret_cast<QRgb*>(out.scanLine(y));
         for (int x = 0; x < FIGURE_WIDE; ++x) {
-            const int alpha = cover[x];
+            int alpha = cover[x];
+            const int inside = paint.light ? covered(x, y) : WHOLE;
+            if (paint.light && (alpha == 0 || alpha == 255)) alpha = inside * 255 / WHOLE;
             if (alpha == 0) continue;
             // The mean colour of the four samples under the pixel keeps the muscles' edges smooth.
             Rgb colour{};
@@ -130,9 +160,14 @@ QImage paintFigure(int frame, const FigureColours& colours) {
                 ++count;
             }
             if (count == 0) colour = group[0], count = 1;
-            const float l = static_cast<float>(shine[x]) / 255;
+            const float l = inside == WHOLE ? static_cast<float>(shine[x]) / 255 : lightInside(x, y);
             float times = 0.12F + 1.75F * l;
             float plus = std::max(0.0F, l - 0.56F) * 150;
+            if (paint.light) {
+                // Softer shadows: the ground lights it from every side.
+                times = 0.50F + 1.10F * l;
+                plus = std::max(0.0F, l - 0.50F) * 150;
+            }
             if (flat) {
                 times = 0.80F + 0.24F * std::clamp((l - 0.17F) / 0.05F, 0.0F, 1.0F);
                 plus = 0;
@@ -171,7 +206,7 @@ QImage figureThumb(const FigureColours& colours, int side) {
     painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
     QPainterPath frame;
     frame.addRoundedRect(QRectF(0, 0, side, side), side * 12 / 52.0, side * 12 / 52.0);
-    painter.fillPath(frame, QColor(0x1F, 0x23, 0x26));
+    painter.fillPath(frame, colours.paint.tile);
     painter.setClipPath(frame);
     painter.drawImage(QRectF(0, 0, side, side), part.scaled(side, side, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
     return out;
@@ -179,6 +214,24 @@ QImage figureThumb(const FigureColours& colours, int side) {
 
 Figure::Figure(QQuickItem* parent) : Picture(parent), turn_(new ui::Tween(0, [this](double angle) { setAngle(angle); }, this)) {
     setAcceptedMouseButtons(Qt::LeftButton);
+    ui::speak(this, [this] {
+        ui::Speech speech{.name = words(), .role = QAccessible::Graphic};
+        if (acceptedMouseButtons() != Qt::NoButton) speech.press = [this] { turnTo(rest_ + 180, true); };
+        return speech;
+    });
+}
+
+/// "Muscles from the front. Trained: chest, triceps. Target: quads"
+QString Figure::words() const {
+    QStringList trained;
+    for (const auto& [muscle, sets] : colours_.sets)
+        if (sets > 0 && !colours_.targets.contains(muscle)) trained << nameText(muscle).toLower();
+    QStringList targets;
+    for (const Muscle muscle : colours_.targets) targets << nameText(muscle).toLower();
+    QString all = back() ? QStringLiteral("Muscles from behind") : QStringLiteral("Muscles from the front");
+    if (!trained.empty()) all += QStringLiteral(". Trained: %1").arg(trained.join(QStringLiteral(", ")));
+    if (!targets.empty()) all += QStringLiteral(". Target: %1").arg(targets.join(QStringLiteral(", ")));
+    return all;
 }
 
 void Figure::setTurnable(bool turnable) {

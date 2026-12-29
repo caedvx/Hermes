@@ -28,6 +28,7 @@ class ProofWindow : public QQuickWindow {
     Q_OBJECT
 public:
     ProofWindow();
+    ~ProofWindow() override { clear(); }
     void addTab(const QString& name, gym::Sign sign, QQuickItem* page);
     /// The tabs step aside while this page shows and wants the whole window.
     void setImmersed(QQuickItem* page, bool on);

@@ -75,12 +75,16 @@ public:
     /// A second, quieter line at the right.
     void setRightDetail(const QString& detail);
     QString title() const { return title_->text(); }
+    /// The height it asks for at this width: `least`, unless larger text needs more.
+    double tall(double width, double least);
 
 protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override;
 
 private:
     void place();
+    /// Puts the words in place from the top down and returns how high they stand.
+    double arrange(double width);
     ui::RoundedRect* ground_;
     ui::RoundedRect* line_;
     ui::Text* title_;
@@ -139,6 +143,7 @@ protected:
 private:
     void place();
     void slideTo(double offset);
+    void reveal(const Chip& chip);
 
     ui::RoundedRect* ground_;
     QQuickItem* window_;
@@ -172,7 +177,7 @@ private:
     double wrapped_ = -1;
 };
 
-/// The largest size from `most` down to `least` at which the text fits.
+/// The largest size from `most`, in the owner's size, down to `least` at which the text fits, for type::exact().
 double fitted(const QString& text, double width, double most, double least);
 
 }  // namespace hermes::gym

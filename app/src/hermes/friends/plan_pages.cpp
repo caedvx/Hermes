@@ -6,6 +6,7 @@
 #include "hermes/friends/words.hpp"
 #include "hermes/gym/toggle.hpp"
 #include "hermes/ui/controls/text_field.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QLocale>
@@ -62,31 +63,35 @@ public:
         connect(this, &Pressable::pressedChanged, this,
                 [this](bool pressed) { ground_->setColor(pressed ? colors::white(0.06) : QColor(Qt::transparent)); });
         if (plan.atMs) join = joinButton(plan, this);
+        if (join) speakAbout(join, plan.title);
     }
     Button* join = nullptr;
     double place(double width) {
-        setSize(QSizeF(width, ROW));
-        ground_->setPosition(QPointF(-10, 2));
-        ground_->setSize(QSizeF(width + 20, ROW - 4));
-        line_->setPosition(QPointF(0, ROW - 1));
-        line_->setSize(QSizeF(width, 1));
-        thumb_->setPosition(QPointF(0, (ROW - THUMB) / 2));
         constexpr double JOIN = 76;
+        // On a narrow screen the day and the hour need the room.
+        thumb_->setVisible(width >= 300 * std::max(1.0, type::scale()));
+        const double left = thumb_->isVisible() ? THUMB + 14 : 0;
+        const double wide = width - left - (join ? JOIN + 10 : 0);
+        double words = 0;
+        for (Text* each : lines_) words += each->fit(wide, 2);
+        const double row = type::scale() <= 1 ? ROW : std::max(ROW, words + 22);
+        setSize(QSizeF(width, row));
+        ground_->setPosition(QPointF(-10, 2));
+        ground_->setSize(QSizeF(width + 20, row - 4));
+        line_->setPosition(QPointF(0, row - 1));
+        line_->setSize(QSizeF(width, 1));
+        thumb_->setPosition(QPointF(0, (row - THUMB) / 2));
         if (join) {
             join->setSize(QSizeF(JOIN, touch::TARGET));
-            join->setPosition(QPointF(width - JOIN, (ROW - touch::TARGET) / 2));
+            join->setPosition(QPointF(width - JOIN, (row - touch::TARGET) / 2));
         }
-        // On a narrow screen the day and the hour need the room.
-        thumb_->setVisible(width >= 300);
-        const double left = thumb_->isVisible() ? THUMB + 14 : 0;
-        double y = (ROW - 2) / 2;
+        double y = (row - 2) / 2;
         for (const Text* each : lines_) y -= each->implicitHeight() / 2;
         for (Text* each : lines_) {
             each->setPosition(QPointF(left, y));
-            each->setWidth(width - left - (join ? JOIN + 10 : 0));
             y += each->implicitHeight() + 1;
         }
-        return ROW;
+        return row;
     }
 
 private:
@@ -189,8 +194,8 @@ void PlanPage::show(const Plan& plan, std::int64_t nowMs) {
             row->setAcceptedMouseButtons(Qt::NoButton);
             row->setHairline(&each != &plan.exercises.back());
             add(row, std::exchange(before, 0), [row](double width) {
-                row->setSize(QSizeF(width, 50));
-                return 50.0;
+                row->setSize(QSizeF(width, row->tall(width, 50)));
+                return row->height();
             });
         }
         if (!plan.who.me)
@@ -236,10 +241,14 @@ PlanForm::PlanForm(const std::vector<Workout>& workouts, const QDateTime& now, Q
     auto* distance = new Stepper(distanceText_, column());
     connect(distance->less, &gym::Key::struck, this, [this] { farther(-1); });
     connect(distance->more, &gym::Key::struck, this, [this] { farther(1); });
+    speakAs(distance->less, QStringLiteral("Shorter"));
+    speakAs(distance->more, QStringLiteral("Farther"));
     distance_ = distance;
     auto* time = new Stepper(timeText_, column());
     connect(time->less, &gym::Key::struck, this, [this] { step(-1); });
     connect(time->more, &gym::Key::struck, this, [this] { step(1); });
+    speakAs(time->less, QStringLiteral("15 minutes earlier"));
+    speakAs(time->more, QStringLiteral("15 minutes later"));
     time_ = time;
     title_->setSearch(QStringLiteral("Name, if you like"));
     title_->setInputHints(Qt::ImhNoTextHandles | Qt::ImhNoEditMenu);
@@ -292,11 +301,15 @@ void PlanForm::rebuild() {
                 rebuild();
             });
             add(row, std::exchange(before, 0), [row](double width) {
-                row->setSize(QSizeF(width, 52));
-                return 52.0;
+                row->setSize(QSizeF(width, row->tall(width, 52)));
+                return row->height();
             });
         }
-        put(dateSwitch_, 10, gym::Toggle::HIGH);
+        dateSwitch_->setVisible(true);
+        add(dateSwitch_, 10, [this](double width) {
+            dateSwitch_->setSize(QSizeF(width, dateSwitch_->tall(width)));
+            return dateSwitch_->height();
+        });
     }
     if (timed()) {
         put(day_, cardio_ ? 24 : 6, 54);
@@ -307,8 +320,7 @@ void PlanForm::rebuild() {
     addField(title_, 22);
     hint_->setVisible(true);
     add(hint_, 14, [this](double width) {
-        hint_->setWidth(width);
-        return hint_->implicitHeight();
+        return hint_->fit(width);
     });
     make_->setVisible(true);
     button(make_, 14);

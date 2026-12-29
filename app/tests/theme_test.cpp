@@ -30,7 +30,12 @@ TEST_CASE("every ink can be read on every ground, dark and light") {
             CHECK(contrast(colors::Ink, ground) > 12);
             CHECK(contrast(colors::Ink2, ground) > 7);
             CHECK(contrast(colors::Ink3, ground) > 4.5);
+            CHECK(contrast(colors::Ink, colors::pressed(ground)) > 9);
         }
+        CHECK(contrast(colors::OnAction, colors::Action) > 11);
+        CHECK(contrast(colors::OnAction, colors::ActionFoot) > 11);
+        CHECK(contrast(colors::Action, colors::Ground) > 11);
+        CHECK(contrast(colors::FigureMuscle, colors::Ground) > 1.9);
     }
     CHECK(colors::Ground == QColor(0x0C, 0x0D, 0x0E));
 }

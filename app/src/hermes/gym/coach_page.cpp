@@ -5,6 +5,7 @@
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/controls/text_field.hpp"
 #include "hermes/ui/scene/scroll_view.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QFontMetricsF>
@@ -29,6 +30,7 @@ public:
         ground_->setColor(colors::Raised);
         ground_->setRadius(16);
         text_->setPosition(QPointF(14, 10));
+        speakAs(text_, QStringLiteral("You: %1").arg(text));
     }
     double wrap(double width) {
         const double natural = QFontMetricsF(type::text(16)).horizontalAdvance(text_->text()) + 2;
@@ -54,6 +56,7 @@ public:
         const auto all = store.workouts();
         const auto at = std::ranges::find(all, done ? done->workout : plan.workout, &GymWorkout::id);
         name_ = new Text(plan.name, type::text(18, QFont::Bold), colors::Ink, this);
+        speakAsHeading(name_);
         ground_->setColor(colors::Panel);
         ground_->setRadius(18);
         ground_->setBorder(colors::Line, 1);
@@ -71,6 +74,7 @@ public:
             if (std::ranges::none_of(plan.exercises, same(each.name)))
                 lines_.push_back({new Text(each.name, type::text(16), colors::Ink3, this),
                                   new Text(QStringLiteral("Taken out"), type::text(15), colors::Ink3, this)});
+        for (const auto& [left, right] : lines_) speakTogether({left, right}, QStringLiteral(", "));
         if (!done) {
             accept = new Button(change ? QStringLiteral("Change %1").arg(at->name) : QStringLiteral("Add workout"),
                                 Button::Kind::Primary, this);
@@ -84,13 +88,11 @@ public:
     }
     double wrap(double width) {
         name_->setPosition(QPointF(16, 14));
-        name_->setWidth(width - 32);
-        double y = 14 + name_->implicitHeight() + 8;
+        double y = 14 + name_->fit(width - 32) + 8;
         for (const auto& [left, right] : lines_) {
             right->setPosition(QPointF(width - 16 - right->implicitWidth(), y));
             left->setPosition(QPointF(16, y));
-            left->setWidth(width - 32 - right->implicitWidth() - 12);
-            y += left->implicitHeight() + 8;
+            y += left->fit(width - 32 - right->implicitWidth() - 12) + 8;
         }
         if (accept) {
             accept->setPosition(QPointF(12, y + 6));
@@ -135,6 +137,7 @@ AccountPage::AccountPage(Account& account, QQuickItem* parent) : Page(parent), a
     connect(&account_, &Account::changed, this, [this] {
         rebuild();
         scrollToTop();
+        announce(window(), account_.problem());
     });
     rebuild();
 }
@@ -153,7 +156,10 @@ void AccountPage::rebuild() {
     clear();
     items_.clear();
     QQuickItem* in = column();
-    const auto title = [&](const QString& text) { items_.push_back({new Text(text, type::text(27, QFont::Bold), colors::Ink, in), 0}); };
+    const auto title = [&](const QString& text) {
+        items_.push_back({new Text(text, type::text(27, QFont::Bold), colors::Ink, in), 0});
+        speakAsHeading(items_.back().first);
+    };
     const auto say = [&](const QString& text, const QColor& color = colors::Ink2) {
         items_.push_back({new Paragraph(text, type::text(16), color, in), 12});
     };
@@ -224,7 +230,7 @@ double AccountPage::lay(double width) {
         } else if (item == field_) {
             item->setSize(QSizeF(width, 52));
         } else {
-            item->setSize(QSizeF(width, item->implicitHeight()));
+            item->setSize(QSizeF(width, qobject_cast<Text*>(item)->fit(width)));
         }
         item->setPosition(QPointF(x, y));
         y += item->height();
@@ -238,13 +244,14 @@ CoachPage::CoachPage(Coach& coach, const GymStore& store, const QString& day, QQ
     setBack(QStringLiteral("Back"));
     setAction(QStringLiteral("Account"));
     ground_->setColor(colors::Ground);
-    field_->setSearch(QStringLiteral("Ask anything about training"));
+    field_->setSearch(type::scale() <= 1 ? QStringLiteral("Ask anything about training") : QStringLiteral("Ask anything"));
     field_->setInputHints(PLAIN);
     connect(field_, &TextField::submitted, this, &CoachPage::send);
     connect(send_, &Pressable::clicked, this, &CoachPage::send);
     connect(&coach_, &Coach::changed, this, [this] {
         rebuild();
         scrollToEnd();
+        if (!coach_.waiting()) announce(window(), coach_.problem().isEmpty() ? QStringLiteral("The answer is here") : coach_.problem());
     });
     setFoot(FOOT);
     rebuild();
@@ -272,6 +279,7 @@ void CoachPage::rebuild() {
     };
     if (coach_.turns().empty() && !coach_.waiting() && coach_.problem().isEmpty()) {
         items_.push_back({new Text(QStringLiteral("What do you need?"), type::text(27, QFont::Bold), colors::Ink, in), 0, false});
+        speakAsHeading(items_.back().item);
         for (const char* idea : {"What should I train today?", "Plan a new leg day", "Which muscles am I missing?"}) {
             const QString question = QLatin1StringView(idea);
             auto* row = new Row(question, QString(), QString(), in);
@@ -328,12 +336,12 @@ double CoachPage::lay(double width) {
             bubble->wrap(width - 40);
         } else if (auto* card = dynamic_cast<PlanCard*>(each.item)) {
             card->wrap(width);
-        } else if (dynamic_cast<Row*>(each.item)) {
-            each.item->setSize(QSizeF(width, 56));
+        } else if (auto* row = dynamic_cast<Row*>(each.item)) {
+            row->setSize(QSizeF(width, row->tall(width, 56)));
         } else if (dynamic_cast<Button*>(each.item)) {
             each.item->setSize(QSizeF(140, touch::TARGET));
         } else {
-            each.item->setSize(QSizeF(width, each.item->implicitHeight()));
+            each.item->setSize(QSizeF(width, qobject_cast<Text*>(each.item)->fit(width)));
         }
         each.item->setPosition(QPointF(each.mine ? width - each.item->width() : 0, y));
         y += each.item->height();

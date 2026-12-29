@@ -3,6 +3,7 @@
 
 #include "hermes/run/format.hpp"
 #include "hermes/ui/scene/rounded_rect.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
@@ -22,7 +23,8 @@ using namespace ui;
 
 namespace {
 
-constexpr double SIDE = 42;
+/// Room for the words at its left.
+double side() { return 42 * type::sized(13) / 13; }
 constexpr double PLOT = 144;
 constexpr double PEN = 2;
 constexpr double DOT = 12;
@@ -174,9 +176,17 @@ Chart::Chart(std::vector<Sample> rate, std::vector<Sample> ground, double meters
     linger_.setSingleShot(true);
     linger_.setInterval(LINGER_MS);
     connect(&linger_, &QTimer::timeout, this, &Chart::leave);
+    if (rate_.empty()) return;
+    const auto [least, most] = std::ranges::minmax(rate_ | std::views::transform(&Sample::value));
+    const QString words = QStringLiteral("%1 from %2 to %3 over %4 km")
+                              .arg(speed_ ? QStringLiteral("Speed") : QStringLiteral("Pace"), rateWords(speed_ ? least : most),
+                                   speed_ ? rateWords(most) : QStringLiteral("%1 per km").arg(rateWords(least)), kmText(meters_));
+    speak(this, [words] { return Speech{.name = words, .role = QAccessible::Graphic}; });
 }
 
-double Chart::xOf(double meters) const { return SIDE + (width() - SIDE) * std::clamp(meters / meters_, 0.0, 1.0); }
+double Chart::high() { return PLOT + 8 + 20 * type::sized(13) / 13; }
+
+double Chart::xOf(double meters) const { return side() + (width() - side()) * std::clamp(meters / meters_, 0.0, 1.0); }
 
 double Chart::yOf(double rate) const {
     return PEN + (PLOT - 2 * PEN) * std::clamp((rate - fast_) / (slow_ - fast_), 0.0, 1.0);
@@ -200,7 +210,7 @@ void Chart::read(double meters) {
     emit reading(meters, words);
 }
 
-void Chart::readAt(double x) { read((x - SIDE) / std::max(1.0, width() - SIDE) * meters_); }
+void Chart::readAt(double x) { read((x - side()) / std::max(1.0, width() - side()) * meters_); }
 
 void Chart::leave() {
     settle_.stop();
@@ -243,8 +253,8 @@ void Chart::geometryChange(const QRectF& next, const QRectF& previous) {
     leave();
     for (const Tick& each : across_) {
         const double y = std::round(yOf(each.at));
-        each.line->setPosition(QPointF(SIDE, y));
-        each.line->setSize(QSizeF(std::max(0.0, next.width() - SIDE), 1));
+        each.line->setPosition(QPointF(side(), y));
+        each.line->setSize(QSizeF(std::max(0.0, next.width() - side()), 1));
         each.label->setPosition(QPointF(0, y - each.label->implicitHeight() / 2));
     }
     double taken = next.width() + 10;

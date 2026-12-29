@@ -4,6 +4,7 @@
 #include "hermes/exercise_library.hpp"
 
 #include "hermes/ui/scene/picture.hpp"
+#include "hermes/ui/theme/theme.hpp"
 
 #include <QPointer>
 
@@ -19,12 +20,24 @@ namespace hermes::gym {
 
 enum class FigureLook { Sculpted, Flat };
 
+struct FigurePaint {
+    bool light = ui::colors::light();
+    QColor muscle = ui::colors::FigureMuscle;
+    QColor skin = ui::colors::FigureSkin;
+    QColor worked = ui::colors::Accent;
+    QColor target = ui::colors::Target;
+    QColor tile = ui::colors::Tile;
+    bool operator==(const FigurePaint&) const = default;
+};
+
 struct FigureColours {
     /// Sets each muscle did lately.
     std::map<Muscle, double> sets;
     FigureLook look = FigureLook::Sculpted;
     /// Muscles still to train, in a colour of their own whatever they did lately.
     std::set<Muscle> targets = {};
+    /// The colours of the scheme it was asked for in, since it is painted on other threads.
+    FigurePaint paint = {};
     bool operator==(const FigureColours&) const = default;
 };
 
@@ -77,6 +90,7 @@ protected:
     void itemChange(ItemChange change, const ItemChangeData& data) override;
 
 private:
+    QString words() const;
     void setAngle(double angle);
     void turnTo(double angle, bool animated);
     /// The frame to paint next, or -1.

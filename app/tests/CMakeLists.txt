@@ -9,4 +9,4 @@ hermes_app_test(gym hermes_gym gym_test.cpp figure_test.cpp parts_test.cpp theme
 hermes_app_test(run "hermes_run;hermes_history" run_test.cpp)
 hermes_app_test(history hermes_history history_test.cpp)
 hermes_app_test(friends hermes_friends friends_screen_test.cpp)
-hermes_app_test(window hermes_proof_screens window_test.cpp frame_meter_test.cpp map_style_test.cpp)
+hermes_app_test(window "hermes_proof_screens;Qt6::Sql" window_test.cpp app_test.cpp frame_meter_test.cpp map_style_test.cpp)

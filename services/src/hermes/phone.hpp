@@ -27,6 +27,9 @@ void shareFile(const QString& path, const QString& mimeType);
 /// A notification at that time, replacing the one with the same number; a time of 0 takes it back.
 void remindAt(int number, qint64 atMs, const QString& title, const QString& text);
 
+/// How much larger than usual the phone's owner wants text; 1 is usual.
+double textScale();
+
 /// One short tick, when a held button acts.
 void tick();
 

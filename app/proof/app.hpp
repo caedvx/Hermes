@@ -11,7 +11,10 @@
 #include "hermes/recorder.hpp"
 #include "hermes/rest_timer.hpp"
 
+#include <QTimer>
+
 #include <memory>
+#include <optional>
 
 namespace hermes::friends {
 class FriendsScreen;
@@ -38,6 +41,8 @@ public:
     ~App() override;
     /// "run", "session", "exercise" and so on; what there is to open depends on what was trained.
     void open(const QString& part);
+    /// Changes to these colours, once nobody is in the middle of something.
+    void follow(Qt::ColorScheme scheme) { scheme_ = scheme, recolour(); }
     void show(Part part) { window.show(static_cast<int>(part)); }
 
     FixStore runs;
@@ -74,15 +79,23 @@ private:
     void exportEverything();
     void sendGpx(std::int64_t recording);
     void shareFinished();
+    /// Takes back what was deleted, once it can no longer be undone.
+    void settle() { settledAt_ = gym.changes(), settling_.start(); }
+    void recolour();
     void stateChanged(Qt::ApplicationState state);
     std::int64_t changes() const { return gym.changes() + runs.changes(); }
 
     QString folder_;
     QString cache_;
     std::int64_t backedUp_ = 0;
-    /// The newest recording when the program started or one last ended.
-    std::int64_t newest_ = 0;
-    bool recording_ = false;
+    /// The one under way.
+    std::optional<std::int64_t> recording_;
+    QTimer settling_;
+    std::int64_t settledAt_ = 0;
+    Qt::ColorScheme scheme_;
+    bool importing_ = false;
+    bool typing_ = false;
+    bool training_ = false;
 };
 
 }  // namespace hermes::proof

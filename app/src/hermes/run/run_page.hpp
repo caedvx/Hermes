@@ -34,7 +34,7 @@ public:
     /// `from` names where back leads.
     RunPage(FixStore& store, const Recording& run, const QString& from, QQuickItem* parent);
 
-    /// Makes the line that shares a run with friends, gym::ShareRow::HIGH high. Without one there is no such line.
+    /// Makes the line that shares a run with friends, gym::ShareRow::high() high. Without one there is no such line.
     using ShareRowMaker = std::function<QQuickItem*(const Recording& run, QQuickItem* parent)>;
     static void setShareRowMaker(ShareRowMaker maker);
 

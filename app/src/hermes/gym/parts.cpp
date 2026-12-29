@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "hermes/gym/parts.hpp"
 
+#include "hermes/ui/scene/spoken.hpp"
+
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QFontMetricsF>
@@ -20,6 +22,18 @@ constexpr double STROKE = 2;
 constexpr double THIN = 1.8;
 constexpr int HOLD_FIRST = 380;
 constexpr int HOLD_NEXT = 80;
+
+QString spokenName(Sign sign) {
+    switch (sign) {
+        case Sign::Plus: return QStringLiteral("More");
+        case Sign::Minus: return QStringLiteral("Less");
+        case Sign::Cross: return QStringLiteral("Remove");
+        case Sign::Sliders: return QStringLiteral("Settings");
+        case Sign::Aim: return QStringLiteral("Follow me on the map");
+        case Sign::Friends: return QStringLiteral("Your code and friends");
+        default: return {};
+    }
+}
 }  // namespace
 
 Glyph::Glyph(Sign sign, double side, const QColor& color, QQuickItem* parent) : QQuickItem(parent) {
@@ -107,6 +121,7 @@ Key::Key(Sign sign, bool repeats, QQuickItem* parent)
     connect(this, &Pressable::clicked, this, [this] {
         if (!std::exchange(repeated_, false)) emit struck();
     });
+    speakAs(this, spokenName(sign));
 }
 
 void Key::setBare() {
@@ -123,7 +138,7 @@ void Key::setDead() {
 
 void Key::colour(bool pressed) {
     if (bare_) return ground_->setColor(pressed ? colors::white(0.1) : QColor(Qt::transparent));
-    ground_->setColor(pressed ? colors::Raised.lighter(135) : colors::Raised);
+    ground_->setColor(pressed ? colors::pressed(colors::Raised) : colors::Raised);
 }
 
 void Key::geometryChange(const QRectF& next, const QRectF& previous) {
@@ -195,7 +210,7 @@ void Row::setRightLow() {
 
 void Row::setLifted(bool lifted) {
     lifted_ = lifted;
-    ground_->setColor(lifted ? QColor(0x22, 0x26, 0x29) : QColor(Qt::transparent));
+    ground_->setColor(lifted ? colors::Lifted : QColor(Qt::transparent));
     ground_->setBorder(lifted ? colors::Edge : QColor(Qt::transparent), 1);
     line_->setOpacity(lifted ? 0 : 1);
 }
@@ -205,6 +220,9 @@ void Row::setChecked(bool checked) {
     mark_ = checked ? new Glyph(Sign::Check, 18, colors::Ink, this) : nullptr;
     title_->setColor(checked ? colors::Ink : colors::Ink2);
     place();
+    speak(this, [this, checked] {
+        return Speech{.name = wordsOn(this), .role = QAccessible::CheckBox, .on = checked, .press = [this] { emit clicked(); }};
+    });
 }
 
 void Row::setInset(double left, double right) {
@@ -225,30 +243,53 @@ void Row::place() {
     ground_->setSize(QSizeF(std::max(0.0, width() + 2 * out), std::max(0.0, height() - 4)));
     line_->setPosition(QPointF(insetLeft_, height() - 1));
     line_->setSize(QSizeF(std::max(0.0, width() - 2 * insetLeft_), 1));
-    double edge = width() - insetLeft_ - insetRight_;
-    if (mark_) {
-        edge -= mark_->width();
-        mark_->setPosition(QPointF(edge, (height() - mark_->height()) / 2));
-        edge -= 10;
-    }
-    double left = insetLeft_;
-    const double edgeBefore = edge;
-    if (picture_) {
-        picture_->setPosition(QPointF(left, (height() - picture_->height()) / 2));
-        frame_->setPosition(picture_->position());
-        left += picture_->width() + 14;
+    const double off = (height() - arrange(width())) / 2;
+    for (Text* text : {title_, detail_, right_, below_})
+        if (text) text->setY(text->y() + off);
+    if (mark_) mark_->setPosition(QPointF(width() - insetLeft_ - insetRight_ - mark_->width(), (height() - mark_->height()) / 2));
+    if (!picture_) return;
+    picture_->setPosition(QPointF(insetLeft_, (height() - picture_->height()) / 2));
+    frame_->setPosition(picture_->position());
+}
+
+double Row::arrange(double width) {
+    double edge = width - insetLeft_ - insetRight_;
+    if (mark_) edge -= mark_->width() + 10;
+    const double left = insetLeft_ + (picture_ ? picture_->width() + 14 : 0);
+    const double whole = std::max(1.0, edge - left);
+    const bool detailed = detail_->isVisible();
+    const double beside = right_->text().isEmpty() ? 0 : std::max(right_->implicitWidth(), below_ ? below_->implicitWidth() : 0) + 12;
+    // Enlarged words that leave each other no room stand below each other.
+    const double least = std::max(low_ ? 0 : title_->implicitWidth(), detailed ? detail_->implicitWidth() : 0);
+    const bool stacked = type::scale() > 1 && beside > 0 && std::min(least, whole * 0.6) > whole - beside;
+    const double wide = stacked ? whole : std::max(1.0, whole - beside);
+
+    title_->setPosition(QPointF(left, 0));
+    right_->fit(0, 1);
+    double y = title_->fit(low_ ? whole : wide);
+    detail_->setPosition(QPointF(left, y + 1));
+    if (const double more = detail_->fit(wide); detailed) y += more + 1;
+    if (stacked) {
+        right_->setPosition(QPointF(left, y + 1));
+        y += right_->fit(whole) + 1;
+        if (!below_) return y;
+        below_->setPosition(QPointF(left + right_->implicitWidth() + 12, right_->y()));
+        if (below_->x() + below_->implicitWidth() <= edge) return y;
+        below_->setPosition(QPointF(left, y));
+        return y + below_->implicitHeight();
     }
     const double both = right_->implicitHeight() + (below_ ? below_->implicitHeight() + 1 : 0);
-    right_->setPosition(QPointF(edge - right_->implicitWidth(), (height() - both) / 2));
-    if (below_) below_->setPosition(QPointF(edge - below_->implicitWidth(), right_->y() + right_->implicitHeight() + 1));
-    if (!right_->text().isEmpty()) edge -= std::max(right_->implicitWidth(), below_ ? below_->implicitWidth() : 0) + 12;
-    const double wide = std::max(1.0, edge - left);
-    const double tall = title_->implicitHeight() + (detail_->isVisible() ? detail_->implicitHeight() + 1 : 0);
-    title_->setPosition(QPointF(left, (height() - tall) / 2));
-    title_->setWidth(low_ ? edgeBefore - left : wide);
-    detail_->setPosition(QPointF(left, title_->y() + title_->implicitHeight() + 1));
-    detail_->setWidth(wide);
-    if (low_) right_->setY(detail_->y() + (detail_->implicitHeight() - right_->implicitHeight()) / 2);
+    const double top = low_ ? detail_->y() + (detail_->implicitHeight() - right_->implicitHeight()) / 2 : (y - both) / 2;
+    right_->setPosition(QPointF(edge - right_->implicitWidth(), top));
+    if (below_) below_->setPosition(QPointF(edge - below_->implicitWidth(), top + right_->implicitHeight() + 1));
+    return y;
+}
+
+double Row::tall(double width, double least) {
+    if (type::scale() <= 1) return least;
+    const double needs = arrange(width) + (detail_->isVisible() ? 20 : 24);
+    place();
+    return std::max(least, needs);
 }
 
 Chip::Chip(const QString& label, QQuickItem* parent)
@@ -256,8 +297,12 @@ Chip::Chip(const QString& label, QQuickItem* parent)
       ground_(new RoundedRect(this)),
       label_(new Text(label, type::text(14, QFont::DemiBold), colors::Ink2, this)) {
     ground_->setRadius(12);
-    setSize(QSizeF(label_->implicitWidth() + 26, 40));
+    setSize(QSizeF(label_->implicitWidth() + 26, type::high(40)));
     setOn(false);
+    speak(this, [this] {
+        // In a row of its own kind only one can be on.
+        return Speech{.name = label_->text(), .role = quiet_ ? QAccessible::RadioButton : QAccessible::CheckBox, .on = on_, .press = [this] { emit clicked(); }};
+    });
 }
 
 void Chip::setQuiet() {
@@ -304,6 +349,14 @@ Segments::Segments(const QStringList& labels, QQuickItem* parent)
         });
         chips_.push_back(chip);
     }
+    speak(this, [this] {
+        Speech pane{.role = QAccessible::Pane, .reveal = [this](const QQuickItem* item) {
+            const auto chip = std::ranges::find(chips_, item);
+            if (chip != chips_.end()) reveal(**chip);
+        }};
+        if (most_ > 0) pane.step = [this](int by) { slideTo(offset_ + by * window_->width() * 0.8); };
+        return pane;
+    });
 }
 
 void Segments::select(int index) {
@@ -311,10 +364,13 @@ void Segments::select(int index) {
     for (std::size_t i = 0; i < chips_.size(); ++i) chips_[i]->setOn(static_cast<int>(i) == index);
     place();
     if (index < 0 || index >= std::ssize(chips_)) return;
-    const Chip* chip = chips_[static_cast<std::size_t>(index)];
-    // The chosen one is always whole on screen, with a bit of its neighbour.
-    if (chip->x() - 24 < offset_) slideTo(chip->x() - 24);
-    if (chip->x() + chip->width() + 24 > offset_ + window_->width()) slideTo(chip->x() + chip->width() + 24 - window_->width());
+    reveal(*chips_[static_cast<std::size_t>(index)]);
+}
+
+/// Whole on screen, with a bit of its neighbour.
+void Segments::reveal(const Chip& chip) {
+    if (chip.x() - 24 < offset_) slideTo(chip.x() - 24);
+    if (chip.x() + chip.width() + 24 > offset_ + window_->width()) slideTo(chip.x() + chip.width() + 24 - window_->width());
 }
 
 void Segments::geometryChange(const QRectF& next, const QRectF& previous) {
@@ -398,7 +454,9 @@ double flow(const std::vector<Chip*>& chips, double y, double width) {
 }
 
 Paragraph::Paragraph(const QString& text, const QFont& font, const QColor& color, QQuickItem* parent)
-    : QQuickItem(parent), text_(text), font_(font), color_(color) {}
+    : QQuickItem(parent), text_(text), font_(font), color_(color) {
+    speak(this, [this] { return Speech{.name = text_}; });
+}
 
 double Paragraph::wrap(double width) {
     if (width == wrapped_) return height();
@@ -428,8 +486,8 @@ double Paragraph::wrap(double width) {
 }
 
 double fitted(const QString& text, double width, double most, double least) {
-    double size = most;
-    while (size > least && QFontMetricsF(type::text(size, QFont::Bold)).horizontalAdvance(text) > width) --size;
+    double size = type::sized(most);
+    while (size > least && QFontMetricsF(type::exact(size, QFont::Bold)).horizontalAdvance(text) > width) --size;
     return size;
 }
 

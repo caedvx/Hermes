@@ -2,6 +2,7 @@
 #include "hermes/friends/pieces.hpp"
 
 #include "hermes/friends/words.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QCoreApplication>
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <tuple>
 #include <utility>
 
 namespace hermes::friends {
@@ -28,14 +30,14 @@ constexpr std::size_t KEPT = 60;
 
 /// Calls back with the figure painted in these colours, at once when it was painted before.
 void paintThumb(const gym::FigureColours& colours, QObject* asker, std::function<void(const QImage&)> done) {
-    using Key = std::pair<std::map<Muscle, double>, gym::FigureLook>;
+    using Key = std::tuple<std::map<Muscle, double>, gym::FigureLook, bool>;
     struct Asked {
         QPointer<QObject> asker;
         std::function<void(const QImage&)> done;
     };
     static std::map<Key, QImage> painted;
     static std::map<Key, std::vector<Asked>> waiting;
-    const Key key(colours.sets, colours.look);
+    const Key key(colours.sets, colours.look, colours.paint.light);
     if (const auto found = painted.find(key); found != painted.end()) return done(found->second);
     std::vector<Asked>& all = waiting[key];
     all.push_back({asker, std::move(done)});
@@ -96,6 +98,15 @@ ClapKey::ClapKey(QQuickItem* parent)
     connect(this, &Pressable::pressedChanged, this,
             [this](bool pressed) { ground_->setColor(pressed ? colors::white(0.08) : QColor(Qt::transparent)); });
     connect(this, &Pressable::clicked, this, [this] { emit clapped(!on_); });
+    speak(this, [this] {
+        const QString count = count_->text();
+        const QString claps = count.isEmpty() ? QString() : count == QStringLiteral("1") ? QStringLiteral("1 clap") : QStringLiteral("%1 claps").arg(count);
+        if (!isEnabled()) return Speech{.name = claps};
+        return Speech{.name = claps.isEmpty() ? QStringLiteral("Clap") : QStringLiteral("Clap, %1").arg(claps),
+                      .role = QAccessible::CheckBox,
+                      .on = on_,
+                      .press = [this] { emit clicked(); }};
+    });
 }
 
 void ClapKey::show(int claps, bool clapped, bool mine) {
@@ -135,6 +146,7 @@ Thumb::Thumb(QQuickItem* parent)
     ground_->setColor(colors::Tile);
     frame_->setBorder(colors::Edge, 1);
     picture_->setSize(size());
+    hush(this);
 }
 
 void Thumb::blank() {
@@ -159,8 +171,9 @@ void Thumb::showMuscles(const std::map<Muscle, double>& muscles, gym::FigureLook
 void Thumb::showWords(const QString& big, const QString& small) {
     blank();
     words_ = new QQuickItem(this);
-    auto* first = new Text(big, type::text(gym::fitted(big, THUMB - 12, 22, 13), QFont::Bold), colors::Ink, words_);
-    auto* second = new Text(small, type::text(13), colors::Ink3, words_);
+    // A picture, so its words keep the size that fits it.
+    auto* first = new Text(big, type::exact(std::min(22.0, gym::fitted(big, THUMB - 12, 22, 13)), QFont::Bold), colors::Ink, words_);
+    auto* second = new Text(small, type::exact(13), colors::Ink3, words_);
     const double top = (THUMB - first->implicitHeight() - second->implicitHeight() + 3) / 2;
     first->setPosition(QPointF((THUMB - first->implicitWidth()) / 2, top));
     second->setPosition(QPointF((THUMB - second->implicitWidth()) / 2, top + first->implicitHeight() - 3));

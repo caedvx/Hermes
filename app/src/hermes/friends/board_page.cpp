@@ -5,6 +5,7 @@
 #include "hermes/friends/same.hpp"
 #include "hermes/friends/words.hpp"
 #include "hermes/ui/controls/text_field.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QDateTime>
@@ -43,14 +44,16 @@ public:
           bar_(new RoundedRect(this)) {
         bar_->setRadius(4);
         bar_->setColor(standing.who.me ? colors::Ink : colors::Bar);
+        speakWhole(this);
     }
     double place(double width) {
         value_->setPosition(QPointF(width - value_->implicitWidth(), 11));
         name_->setPosition(QPointF(0, 10));
-        name_->setWidth(value_->x() - 12);
-        bar_->setPosition(QPointF(0, 39));
+        const double foot = name_->fit(value_->x() - 12, 2) + 17;
+        const double top = type::scale() <= 1 ? 39 : foot;
+        bar_->setPosition(QPointF(0, top));
         bar_->setSize(QSizeF(std::max(6.0, width * part_), 10));
-        setSize(QSizeF(width, 58));
+        setSize(QSizeF(width, top + 19));
         return height();
     }
 
@@ -68,16 +71,18 @@ public:
         : QQuickItem(parent),
           place_(new Text(QString::number(place), type::text(15), colors::Ink3, this)),
           name_(new Text(nameText(standing.who), type::text(16, standing.who.me ? QFont::DemiBold : QFont::Medium), standing.who.me ? colors::Ink : colors::Ink2, this)),
-          value_(new Text(value, type::text(16, standing.who.me ? QFont::DemiBold : QFont::Medium), standing.who.me ? colors::Ink : colors::Ink2, this)) {}
+          value_(new Text(value, type::text(16, standing.who.me ? QFont::DemiBold : QFont::Medium), standing.who.me ? colors::Ink : colors::Ink2, this)) {
+        speakWhole(this);
+    }
     double place(double width) {
-        constexpr double HIGH = 30;
-        constexpr double PLACE = 28;
-        place_->setPosition(QPointF(0, (HIGH - place_->implicitHeight()) / 2));
-        value_->setPosition(QPointF(width - value_->implicitWidth(), (HIGH - value_->implicitHeight()) / 2));
-        name_->setPosition(QPointF(PLACE, (HIGH - name_->implicitHeight()) / 2));
-        name_->setWidth(value_->x() - PLACE - 12);
-        setSize(QSizeF(width, HIGH));
-        return HIGH;
+        const double high = type::high(30) * (type::scale() > 1.3 ? 1.1 : 1);
+        const double left = 28 * type::sized(15) / 15;
+        place_->setPosition(QPointF(0, (high - place_->implicitHeight()) / 2));
+        value_->setPosition(QPointF(width - value_->implicitWidth(), (high - value_->implicitHeight()) / 2));
+        name_->setPosition(QPointF(left, (high - name_->implicitHeight()) / 2));
+        name_->setWidth(value_->x() - left - 12);
+        setSize(QSizeF(width, high));
+        return high;
     }
 
 private:
@@ -150,10 +155,12 @@ void BoardPage::addChallenge(const Challenge& challenge) {
     auto* name = new Words(challenge.title, type::text(17, QFont::DemiBold), colors::Ink, top);
     auto* detail = new Text(QStringLiteral("%1, %2").arg(nameText(challenge.measure), left),
                             type::text(14), colors::Ink3, top);
+    speakWhole(top);
     Button* join = nullptr;
     if (!over && !challenge.joined) {
         join = new Button(QStringLiteral("Join"), Button::Kind::Neutral, top);
         connect(join, &Pressable::clicked, this, [this, id = challenge.id] { emit joined(id, true); });
+        speakAbout(join, challenge.title);
     }
     auto* line = new RoundedRect(top);
     line->setColor(colors::Line);
@@ -168,7 +175,7 @@ void BoardPage::addChallenge(const Challenge& challenge) {
         line->setSize(QSizeF(width, 1));
         name->setPosition(QPointF(0, 14));
         detail->setPosition(QPointF(0, 14 + name->wrap(end)));
-        detail->setWidth(end);
+        detail->fit(end);
         top->setSize(QSizeF(width, std::max(join ? 66.0 : 0.0, detail->y() + detail->implicitHeight() + 6)));
         return top->height();
     });
@@ -201,6 +208,8 @@ void BoardPage::addChallenge(const Challenge& challenge) {
         remove = new TwiceButton(QStringLiteral("Delete"), QStringLiteral("Tap again"), keys);
         connect(remove, &TwiceButton::confirmed, this, [this, id = challenge.id] { emit removed(id); });
     }
+    for (Button* each : made) speakAbout(each, challenge.title);
+    if (remove) speakAbout(remove, challenge.title);
     add(keys, 0, [keys, made, remove](double width) {
         double x = -12;
         for (Button* each : made) {
@@ -248,8 +257,7 @@ ChallengeForm::ChallengeForm(QDate today, QQuickItem* parent)
     connect(title_, &TextField::submitted, title_, &TextField::leave);
     addField(title_, 10);
     add(summary_, 20, [this](double width) {
-        summary_->setWidth(width);
-        return summary_->implicitHeight();
+        return summary_->fit(width);
     });
     button(make_, 12);
     connect(make_, &Pressable::clicked, this, [this] {

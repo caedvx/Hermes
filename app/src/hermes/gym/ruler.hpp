@@ -30,6 +30,8 @@ public:
         bool time = false;
     };
     Ruler(const Scale& scale, QQuickItem* parent);
+    /// The height it needs for its words.
+    static double high();
     /// Marked as last time's.
     void setMark(std::optional<double> mark);
     void setValue(double value, bool animated);
@@ -52,6 +54,8 @@ protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override;
 
 private:
+    QString words() const;
+    void stepBy(int way);
     double snapped(double value) const;
     void choose(double value);
 

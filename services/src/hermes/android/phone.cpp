@@ -77,6 +77,12 @@ void remindAt(int number, qint64 atMs, const QString& title, const QString& text
         QJniObject::fromString(text).object<jstring>());
 }
 
+double textScale() {
+    const QJniObject resources = activity().callObjectMethod("getResources", "()Landroid/content/res/Resources;");
+    const QJniObject now = resources.callObjectMethod("getConfiguration", "()Landroid/content/res/Configuration;");
+    return now.isValid() ? now.getField<jfloat>("fontScale") : 1;
+}
+
 void tick() {
     QJniObject::callStaticMethod<void>("com/caedvx/hermes/Haptics", "tick", "(Landroid/content/Context;)V",
                                        activity().object());

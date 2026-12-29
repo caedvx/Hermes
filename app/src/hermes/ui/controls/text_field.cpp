@@ -2,6 +2,7 @@
 #include "hermes/ui/controls/text_field.hpp"
 
 #include "hermes/ui/scene/rounded_rect.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
@@ -39,6 +40,9 @@ TextField::TextField(QQuickItem* parent)
         emit focusChanged(focused);
     });
     setImplicitSize(84, touch::TARGET);
+    speak(this, [this] {
+        return Speech{.name = hint_ ? hint_->text() : QString(), .role = QAccessible::EditableText, .value = text(), .press = [this] { focusField(); }};
+    });
 }
 
 QString TextField::text() const { return input_->text(); }
@@ -56,7 +60,7 @@ void TextField::setHeading() {
 void TextField::setBig(double px) {
     bare_ = true;
     ground_->setVisible(focused());
-    input_->setFont(type::text(px, QFont::Bold));
+    input_->setFont(type::exact(px, QFont::Bold));
 }
 void TextField::setHero(double px) {
     heading_ = true;
@@ -81,7 +85,9 @@ void TextField::geometryChange(const QRectF& next, const QRectF& previous) {
     QQuickItem::geometryChange(next, previous);
     ground_->setSize(next.size() + QSizeF(heading_ ? 2 * HEADING_INSET : 0, 0));
     input_->setSize(next.size());
-    if (hint_) hint_->setY((next.height() - hint_->implicitHeight()) / 2);
+    if (!hint_) return;
+    hint_->setWidth(next.width() - 2 * hint_->x());
+    hint_->setY((next.height() - hint_->implicitHeight()) / 2);
 }
 
 }  // namespace hermes::ui

@@ -3,8 +3,11 @@
 
 #include "hermes/ui/anim/tween.hpp"
 #include "hermes/ui/scene/rounded_rect.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
+
+#include <algorithm>
 
 namespace hermes::gym {
 
@@ -30,6 +33,9 @@ Toggle::Toggle(const QString& label, bool on, QQuickItem* parent)
         setOn(!on_);
         emit switched(on_);
     });
+    speak(this, [this] {
+        return Speech{.name = label_->text(), .role = QAccessible::Switch, .on = on_, .press = [this] { emit clicked(); }};
+    });
 }
 
 void Toggle::setOn(bool on) {
@@ -43,10 +49,11 @@ void Toggle::geometryChange(const QRectF& next, const QRectF& previous) {
     place();
 }
 
+double Toggle::tall(double width) { return std::max(HIGH, label_->fit(width - WIDE - 16) + 16); }
+
 void Toggle::place() {
     const double y = (height() - TALL) / 2;
-    label_->setPosition(QPointF(0, (height() - label_->implicitHeight()) / 2));
-    label_->setWidth(width() - WIDE - 16);
+    label_->setPosition(QPointF(0, (height() - label_->fit(width() - WIDE - 16)) / 2));
     track_->setPosition(QPointF(width() - WIDE, y));
     track_->setSize(QSizeF(WIDE, TALL));
     track_->setColor(on_ ? colors::Ink : colors::Raised);

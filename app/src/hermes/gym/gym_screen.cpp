@@ -18,9 +18,11 @@
 #include "hermes/ui/anim/tween.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/controls/text_field.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QCryptographicHash>
+#include <QFontMetricsF>
 #include <QtEndian>
 
 #include <algorithm>
@@ -33,6 +35,7 @@ using namespace ui;
 
 namespace {
 constexpr double BAR = 80;
+constexpr double KEY = 66;
 constexpr double SLIDE = 26;
 constexpr char ENDED[] = "ended_session";
 
@@ -68,6 +71,10 @@ public:
         ground_->setColor(levelFoot());
         ground_->setRadius(16);
         ground_->setBorder(colors::Edge, 1);
+        speakTogether({label_, left_}, QStringLiteral(", "));
+        speakAs(less_, QStringLiteral("15 seconds less"));
+        speakAs(more_, QStringLiteral("15 seconds more"));
+        speakAbout(skip_, QStringLiteral("rest"));
         connect(less_, &Pressable::clicked, this, [this] { rest_.adjust(-RestTimer::STEP); });
         connect(more_, &Pressable::clicked, this, [this] { rest_.adjust(RestTimer::STEP); });
         connect(skip_, &Pressable::clicked, this, [this] { rest_.stop(); });
@@ -75,6 +82,7 @@ public:
         refresh();
     }
     bool wanted() const { return rest_.running() || rest_.over(); }
+    double tall() const { return type::scale() <= 1 ? BAR : std::max(BAR, 16 + label_->implicitHeight() + left_->implicitHeight()); }
 
 private:
     void refresh() {
@@ -88,12 +96,14 @@ private:
         QQuickItem::geometryChange(next, previous);
         ground_->setSize(next.size());
         label_->setPosition(QPointF(18, 13));
-        left_->setPosition(QPointF(18, 30));
+        left_->setPosition(QPointF(18, type::scale() <= 1 ? 30 : 12 + label_->implicitHeight()));
         double x = next.width() - 12;
+        // Narrower where the time asks for the room.
+        const double wide = std::min(KEY, (next.width() - 48 - QFontMetricsF(type::text(30, QFont::Bold)).horizontalAdvance(QStringLiteral("0:00"))) / 3);
         for (Button* button : {skip_, more_, less_}) {
-            x -= 66;
+            x -= wide;
             button->setPosition(QPointF(x, (next.height() - touch::TARGET) / 2));
-            button->setSize(QSizeF(66, touch::TARGET));
+            button->setSize(QSizeF(wide, touch::TARGET));
             x -= 6;
         }
     }
@@ -201,7 +211,7 @@ void GymScreen::showSummary(std::int64_t id, const std::pair<std::int64_t, QStri
     const auto workout = find(id);
     if (!workout) return showHome();
     auto* page = new SummaryPage(store_, day_, QStringLiteral("%1 done").arg(workout->name), store_.exercises(id), QString(), this, best);
-    if (shareRow_ && fingerprint(store_, day_)) page->setShareRow(shareRow_(day_, page), ShareRow::HIGH);
+    if (shareRow_ && fingerprint(store_, day_)) page->setShareRow(shareRow_(day_, page), ShareRow::high());
     connect(page, &Page::back, this, [this, day = day_] {
         showHome();
         endSession(day);
@@ -363,11 +373,11 @@ void GymScreen::place() {
     // The exercise shows its rest itself.
     const bool shown = bar_->wanted() && !typing_ && !training;
     bar_->setVisible(shown);
-    bar_->setPosition(QPointF(touch::GUTTER, height() - BAR - 10));
-    bar_->setSize(QSizeF(std::max(0.0, width() - 2 * touch::GUTTER), BAR));
+    bar_->setPosition(QPointF(touch::GUTTER, height() - bar_->tall() - 10));
+    bar_->setSize(QSizeF(std::max(0.0, width() - 2 * touch::GUTTER), bar_->tall()));
     if (!page_) return;
     page_->setSize(size());
-    page_->setCovered(shown ? BAR + 18 : 0);
+    page_->setCovered(shown ? bar_->tall() + 18 : 0);
 }
 
 }  // namespace hermes::gym

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "look.hpp"
+#include "voice.hpp"
+
 #include "hermes/history/history_page.hpp"
 
 #include "hermes/gym/parts.hpp"
@@ -321,6 +324,70 @@ TEST_CASE("records name the best of every sport and exercise and lead to where t
     gym.history.goBack();
     gym.history.goBack();
     CHECK_FALSE(gym.history.canGoBack());
+}
+
+TEST_CASE("large text cuts nothing and covers nothing in the history") {
+    atEveryScale([](double scale, const QSizeF& size) {
+        QQuickWindow window;
+        Gym gym;
+        gym.history.setParentItem(window.contentItem());
+        gym.runs = {run("2026-12-23", 12'340, 98, "Morning run by the long water"), run("2026-12-20", 104'300, 226, "Ride")};
+        for (const char* day : {"2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22"}) gym.train(day, 5, 192, 2);
+        gym.train("2026-12-22", 4, 70, 3);
+        gym.history.setSize(size);
+        gym.history.setClock(noon);
+        const auto look = [&](const char* name) {
+            INFO(name << " at " << scale << " on " << size.width());
+            // An elided title is as it was at the usual size.
+            QStringList wrong = clashes(gym.history.page());
+            if (scale <= 1) wrong.removeIf([](const QString& each) { return each.startsWith(QStringLiteral("cut")); });
+            CHECK(wrong.join("; ").toStdString() == "");
+            gym.history.page()->setOpacity(1);
+            if (scale == 1) CHECK(Reader(window).wrong().join("; ").toStdString() == "");
+        };
+        look("list");
+        gym.history.page()->press("Gym");
+        look("gym");
+        gym.history.page()->press("Records");
+        look("records");
+        gym.history.showExercise(2);
+        look("exercise");
+        gym.history.showDay("2026-12-22");
+        look("day");
+        gym.history.page()->press("Edit");
+        look("edit");
+    });
+}
+
+TEST_CASE("the history can be read by ear") {
+    QQuickWindow window;
+    Gym gym;
+    gym.history.setParentItem(window.contentItem());
+    for (int day = 1; day <= 24; ++day) gym.train(QStringLiteral("2026-12-%1").arg(day, 2, 10, QLatin1Char('0')), 3, 40, 2);
+    gym.history.rebuild();
+    const Reader reader(window);
+    CHECK(reader.names().first() == "History");
+    CHECK(reader.find("History")->role() == QAccessible::Heading);
+    CHECK(reader.find("All")->state().selected);
+    REQUIRE(reader.act("Gym"));
+    CHECK(gym.list()->filter() == HistoryFilter::Gym);
+    CHECK(reader.find("Gym")->state().selected);
+
+    // The list goes on under a reader's hand, and what it reaches comes into view.
+    QAccessibleInterface* last = nullptr;
+    for (QAccessibleInterface* each : reader.all())
+        if (each->text(QAccessible::Name).contains("Bench") || each->role() == QAccessible::Button) last = each;
+    REQUIRE(last);
+    last->actionInterface()->doAction(QAccessibleActionInterface::showOnScreenAction());
+    CHECK(gym.view()->offset() > 0);
+    const double before = gym.view()->offset();
+    last->parent()->actionInterface()->doAction(QAccessibleActionInterface::increaseAction());
+    CHECK(gym.view()->offset() > before);
+
+    gym.history.showExercise(2);
+    gym.history.page()->setOpacity(1);
+    CHECK_FALSE(reader.find("All"));
+    CHECK(reader.names().filter("From ").filter(" at most").size() == 1);
 }
 
 TEST_CASE("many exercises stand under their body part") {

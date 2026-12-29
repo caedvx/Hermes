@@ -21,7 +21,7 @@ public:
     explicit Page(QQuickItem* parent);
     /// Space at the bottom something else covers.
     void setCovered(double height);
-    /// What is named on screen, for tests: every text in the column that shows, top to bottom.
+    /// What is named on screen, for tests: every text in the column that shows, whole however its lines break.
     QStringList texts() const;
     void press(const QString& label);
 

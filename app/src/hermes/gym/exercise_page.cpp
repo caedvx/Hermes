@@ -10,6 +10,7 @@
 #include "hermes/rest_timer.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/controls/text_field.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QDateTime>
@@ -32,7 +33,6 @@ namespace {
 constexpr Qt::InputMethodHints PLAIN = Qt::ImhNoTextHandles | Qt::ImhNoEditMenu;
 constexpr double PIPS = 46;
 constexpr double PLUS = 34;
-constexpr double RULER = 84;
 constexpr double FINISH = 68;
 constexpr double NEXT = 60;
 constexpr double WEIGHT = 138;
@@ -74,7 +74,8 @@ public:
         bar_->setRadius(2.5);
     }
     /// `small` where the label has no room.
-    void show(const QString& label, const QString& small, State state) {
+    void show(const QString& label, const QString& small, State state, const QString& spoken) {
+        speakAs(this, spoken);
         full_ = label;
         small_ = small;
         label_->setColor(state == State::Current ? colors::Ink : state == State::Open ? colors::Ink3 : colors::Ink2);
@@ -130,6 +131,7 @@ ExercisePage::ExercisePage(GymStore& store, RestTimer& rest, const QString& day,
 
     QQuickItem* in = column();
     add_ = new Pressable(in);
+    speakAs(add_, QStringLiteral("Add a set"));
     plus_ = new Glyph(Sign::Plus, 16, colors::Ink3, add_);
     plates_ = new Text(QString(), type::text(15), colors::Ink3, in);
     weight_ = makeEntry(kind_ == ExerciseKind::Bodyweight ? QStringLiteral("%1 added").arg(unitName()) : unitName(), new Ruler(weightScale(known), in));
@@ -148,6 +150,17 @@ ExercisePage::ExercisePage(GymStore& store, RestTimer& rest, const QString& day,
     less_ = new Button(QStringLiteral("15 s less"), Button::Kind::Neutral, in);
     more_ = new Button(QStringLiteral("15 s more"), Button::Kind::Neutral, in);
     skip_ = new Button(QStringLiteral("Skip rest"), Button::Kind::Primary, in);
+    speakAs(less_, QStringLiteral("15 seconds less"));
+    speakAs(more_, QStringLiteral("15 seconds more"));
+    speakAs(skip_, QStringLiteral("Skip rest"));
+    speak(left_, [this] { return Speech{.name = QStringLiteral("Rest, %1 left").arg(left_->text())}; });
+    const QString weight = kind_ == ExerciseKind::Bodyweight ? QStringLiteral("Added weight") : QStringLiteral("Weight");
+    const QString count = kind_ == ExerciseKind::Timed ? QStringLiteral("Time") : QStringLiteral("Reps");
+    speakAs(weight_.field, QStringLiteral("%1 in %2").arg(weight, unitName()));
+    speakAs(weight_.ruler, weight);
+    speakAs(reps_.field, QStringLiteral("Type the %1").arg(count.toLower()));
+    speakAs(reps_.ruler, count);
+    for (const Entry& each : {weight_, reps_}) hush(each.unit);
 
     if (const std::int64_t id = nextExercise(); id != exercise_.id && id != 0) {
         next_ = new Row(nameOf(id), QStringLiteral("Next"), QString(), in);
@@ -389,6 +402,7 @@ void ExercisePage::showKinds(bool shown) {
 void ExercisePage::setNews(const QString& news) {
     news_ = news;
     refresh();
+    if (!news.isEmpty()) announce(window(), news);
 }
 
 void ExercisePage::readFields() {
@@ -506,11 +520,15 @@ void ExercisePage::refresh() {
             full = done->seconds ? clock(*done->seconds) : setText(*done);
             small = done->seconds ? full : QStringLiteral("× %1").arg(done->reps.value_or(0));
         }
+        const QString spoken = QStringLiteral("%1, %2").arg(kindText(kind, numberOf(row)), done            ? done->seconds ? clock(*done->seconds) : setText(*done)
+                                                                                             : row == current_ ? QStringLiteral("now")
+                                                                                                               : QStringLiteral("to do"));
         pip->show(full, small,
                   row == current_ ? Pip::State::Current
                   : !done         ? Pip::State::Open
                   : warm          ? Pip::State::Warm
-                                            : Pip::State::Done);
+                                            : Pip::State::Done,
+                  spoken);
     }
     const bool timed = kind_ == ExerciseKind::Timed;
     const bool correcting = now_.contains(current_);
@@ -561,7 +579,7 @@ void ExercisePage::refreshRest() {
 
 double ExercisePage::placeEntry(const Entry& entry, double y, double size, double width) {
     const double unit = entry.unit->implicitWidth() + 10;
-    const double px = fitted(entry.field->text(), width - unit, size, 40);
+    const double px = std::min(size, fitted(entry.field->text(), width - unit, size, 40));
     entry.field->setHero(px);
     // The digits fill `size`; their line is taller and reaches out above and below.
     entry.field->setPosition(QPointF(-px * 0.04, y - size * 0.18));
@@ -574,16 +592,19 @@ double ExercisePage::placeEntry(const Entry& entry, double y, double size, doubl
 double ExercisePage::lay(double width) {
     const bool rest = resting();
     const bool typed = typing();
-    const double height = std::max(viewHeight(), typed ? 220.0 : 520.0);
+    const double height = std::max(viewHeight(), typed ? 220.0 : rest ? 420.0 : 520.0);
     const bool timed = kind_ == ExerciseKind::Timed;
+    const double pips = type::high(PIPS);
+    const double scales = Ruler::high();
+    const double next = next_ ? next_->tall(width, NEXT) : NEXT;
 
     const double each = (width - PLUS) / count_;
     for (std::size_t i = 0; i < pips_.size(); ++i) {
         pips_[i]->setPosition(QPointF(static_cast<double>(i) * each, 0));
-        pips_[i]->setSize(QSizeF(each - 6, PIPS));
+        pips_[i]->setSize(QSizeF(each - 6, pips));
     }
     add_->setPosition(QPointF(width - PLUS, 0));
-    add_->setSize(QSizeF(PLUS + 10, PIPS));
+    add_->setSize(QSizeF(PLUS + 10, pips));
     plus_->setPosition(QPointF(PLUS - 16, 5));
 
     for (QQuickItem* item : std::initializer_list<QQuickItem*>{left_, then_, last_, best_, less_, more_, skip_}) item->setVisible(rest);
@@ -604,19 +625,20 @@ double ExercisePage::lay(double width) {
 
     if (rest) {
         const double size = fitted(left_->text(), width + 8, TIME, 80);
-        left_->setFont(type::text(size, QFont::Bold));
+        left_->setFont(type::exact(size, QFont::Bold));
         left_->setPosition(QPointF(-size * 0.05, height * 0.40 - size * 0.62));
         best_->setPosition(QPointF(0, left_->y() + size * 0.16 - best_->implicitHeight()));
         best_->setWidth(width);
         const double y = height * 0.40 + size * 0.46 + 10;
-        then_->setFont(type::text(fitted(then_->text(), width, 24, 17), QFont::DemiBold));
+        then_->setFont(type::exact(fitted(then_->text(), width, 24, 17), QFont::DemiBold));
         then_->setPosition(QPointF(0, y));
         then_->setWidth(width);
-        last_->setWidth(width);
+        last_->fit(width);
         last_->setPosition(QPointF(0, y + then_->implicitHeight() + 3));
         const double wide = (width - 20) / 3;
         less_->setLabel(wide < 100 ? QStringLiteral("−15 s") : QStringLiteral("15 s less"));
         more_->setLabel(wide < 100 ? QStringLiteral("+15 s") : QStringLiteral("15 s more"));
+        skip_->setLabel(wide < 100 && type::scale() > 1 ? QStringLiteral("Skip") : QStringLiteral("Skip rest"));
         double x = 0;
         for (Button* button : {less_, more_, skip_}) {
             button->setPosition(QPointF(x, height - FINISH));
@@ -626,15 +648,15 @@ double ExercisePage::lay(double width) {
         return height;
     }
 
-    const double foot = typed ? 0 : NEXT + 6;
+    const double foot = typed ? 0 : next + 6;
     finish_->setPosition(QPointF(0, height - foot - FINISH));
     finish_->setSize(QSizeF(width, FINISH));
     if (next_) {
-        next_->setPosition(QPointF(0, height - NEXT));
-        next_->setSize(QSizeF(width, NEXT));
+        next_->setPosition(QPointF(0, height - next));
+        next_->setSize(QSizeF(width, next));
     }
     clear_->setSize(QSizeF(clear_->implicitWidth(), touch::TARGET));
-    clear_->setPosition(QPointF((width - clear_->width()) / 2, height - NEXT + 6));
+    clear_->setPosition(QPointF((width - clear_->width()) / 2, height - next + 6));
 
     const LibraryExercise* known = findExercise(exercise_.name.toStdString());
     const QString side = known && known->equipment == Equipment::Barbell && !timed ? platesText(entry_.grams.value_or(0)) : QString();
@@ -648,11 +670,11 @@ double ExercisePage::lay(double width) {
     const std::vector<const Entry*> shown = entries();
     const bool alone = shown.size() == 1;
     const double sizes = alone ? WEIGHT : WEIGHT + REPS;
-    const double rulers = typed ? 0 : (alone ? 1 : 2) * RULER;
-    const double room = finish_->y() - PIPS - rulers;
+    const double rulers = typed ? 0 : (alone ? 1 : 2) * scales;
+    const double room = finish_->y() - pips - rulers;
     const double scale = std::clamp((room - 50) / sizes, 0.4, 1.15);
     const double gap = std::max(0.0, room - scale * sizes) / 4;
-    double y = PIPS + gap * (alone ? 1.8 : 1.2);
+    double y = pips + gap * (alone ? 1.8 : 1.2);
     const double line = y - 12 + plates_->implicitHeight() / 2;
     name_->setSize(QSizeF(name_->wide(), touch::TARGET));
     name_->setPosition(QPointF(width - name_->wide(), line - touch::TARGET / 2));
@@ -668,8 +690,8 @@ double ExercisePage::lay(double width) {
         y = placeEntry(*shown[i], y, (i == 0 ? WEIGHT : REPS) * scale, width);
         if (typed) continue;
         shown[i]->ruler->setPosition(QPointF(inset, y));
-        shown[i]->ruler->setSize(QSizeF(width - 2 * inset, RULER));
-        y += RULER;
+        shown[i]->ruler->setSize(QSizeF(width - 2 * inset, scales));
+        y += scales;
     }
     load_->setSize(QSizeF(load_->implicitWidth(), touch::TARGET));
     load_->setPosition(QPointF((width - load_->width()) / 2, y + gap * 0.6));

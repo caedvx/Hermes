@@ -3,6 +3,7 @@
 
 #include "hermes/friends/pieces.hpp"
 #include "hermes/ui/controls/text_field.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <algorithm>
@@ -28,6 +29,7 @@ void StackPage::setProblem(const QString& problem) {
     problem_ = problem;
     if (problemLine_) drop(std::exchange(problemLine_, nullptr), this);
     if (!problem.isEmpty()) problemLine_ = new Words(problem, type::text(15), colors::Ink2, column());
+    announce(window(), problem);
     relay();
 }
 
@@ -50,9 +52,10 @@ void StackPage::title(const QString& text, double before) {
     add(holder, before, [holder, text](double width) {
         if (holder->width() == width) return holder->height();
         qDeleteAll(holder->childItems());
-        double size = 29;
-        for (const QString& word : text.split(QLatin1Char(' '))) size = std::min(size, gym::fitted(word, width, size, 19));
-        auto* words = new Words(text, type::text(size, QFont::Bold), colors::Ink, holder);
+        double size = type::sized(29);
+        for (const QString& word : text.split(QLatin1Char(' '))) size = std::min(size, gym::fitted(word, width, 29, 19));
+        auto* words = new Words(text, type::exact(size, QFont::Bold), colors::Ink, holder);
+        speakAsHeading(words);
         holder->setSize(QSizeF(width, words->wrap(width)));
         return holder->height();
     });
@@ -60,9 +63,9 @@ void StackPage::title(const QString& text, double before) {
 
 void StackPage::heading(const QString& text, double before) {
     auto* made = new Text(text, type::text(20, QFont::Bold), colors::Ink, column());
+    speakAsHeading(made);
     add(made, before, [made](double width) {
-        made->setWidth(width);
-        return made->implicitHeight();
+        return made->fit(width);
     });
 }
 
@@ -70,13 +73,16 @@ Button* StackPage::headingWith(const QString& text, const QString& label, double
     auto* line = new QQuickItem(column());
     auto* words = new Text(text, type::text(20, QFont::Bold), colors::Ink, line);
     auto* made = new Button(label, Button::Kind::Plain, line);
+    speakAsHeading(words);
+    speakAbout(made, text);
     add(line, before, [line, words, made](double width) {
         made->setSize(QSizeF(made->implicitWidth(), touch::TARGET));
         made->setPosition(QPointF(width - made->width() + 12, 0));
-        words->setWidth(width - made->width());
-        words->setPosition(QPointF(0, (touch::TARGET - words->implicitHeight()) / 2));
-        line->setSize(QSizeF(width, touch::TARGET));
-        return touch::TARGET;
+        const double high = std::max(touch::TARGET, words->fit(width - made->width()));
+        words->setPosition(QPointF(0, (high - words->implicitHeight()) / 2));
+        made->setY((high - touch::TARGET) / 2);
+        line->setSize(QSizeF(width, high));
+        return high;
     });
     return made;
 }

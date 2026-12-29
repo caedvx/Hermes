@@ -3,6 +3,7 @@
 
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/scene/rounded_rect.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/scene/text.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
@@ -18,8 +19,8 @@ namespace {
 
 constexpr double HIGH = 60;
 constexpr double WIDEST = 420;
-/// Clear of the tabs.
-constexpr double FOOT = 76;
+/// Clear of the tabs, which grow with their words.
+double foot() { return 76 + 16 * (type::sized(12) / 12 - 1); }
 
 class UndoBar : public QQuickItem {
 public:
@@ -37,18 +38,20 @@ public:
         const auto place = [this, window] {
             const QMarginsF safe = window->safeAreaMargins();
             const double wide = std::min(WIDEST, window->width() - 2 * touch::GUTTER);
-            setSize(QSizeF(wide, HIGH));
-            setPosition(QPointF((window->width() - wide) / 2, window->height() - safe.bottom() - FOOT - HIGH));
+            const double high = std::max(HIGH, text_->fit(wide - 94 - 30, 2) + 20);
+            setSize(QSizeF(wide, high));
+            setPosition(QPointF((window->width() - wide) / 2, window->height() - safe.bottom() - foot() - high));
             ground_->setSize(size());
             button_->setSize(QSizeF(88, touch::TARGET));
-            button_->setPosition(QPointF(wide - 94, (HIGH - touch::TARGET) / 2));
-            text_->setPosition(QPointF(18, (HIGH - text_->implicitHeight()) / 2));
-            text_->setWidth(wide - 94 - 30);
+            button_->setPosition(QPointF(wide - 94, (high - touch::TARGET) / 2));
+            text_->setPosition(QPointF(18, (high - text_->implicitHeight()) / 2));
         };
         place();
         connect(window, &QWindow::widthChanged, this, place);
         connect(window, &QWindow::heightChanged, this, place);
-        QTimer::singleShot(UNDO_MS, this, &QObject::deleteLater);
+        // Whoever has to find it by ear gets longer.
+        QTimer::singleShot(QAccessible::isActive() ? 5 * UNDO_MS : UNDO_MS, this, &QObject::deleteLater);
+        announce(window, what);
     }
     void take() {
         const auto undo = std::exchange(undo_, {});

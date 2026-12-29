@@ -26,14 +26,17 @@ ShareRow::ShareRow(Friends& friends, const QString& uid, std::function<void()> s
     line_->setColor(colors::Line);
     connect(&friends_, &Friends::changed, this, &ShareRow::refresh);
     refresh();
-    setImplicitHeight(HIGH);
+    setImplicitHeight(high());
 }
+
+double ShareRow::high() { return type::high(64); }
 
 ShareRow::State ShareRow::state() const {
     if (!friends_.signedIn()) return State::Alone;
     switch (friends_.state(uid_)) {
         case ShareState::Waiting: return State::Waiting;
         case ShareState::Shared: return State::Shared;
+        case ShareState::Unknown: return State::Unknown;
         case ShareState::Private: break;
     }
     return friends_.name().isEmpty() || friends_.friends().empty() ? State::Alone : State::Private;
@@ -56,6 +59,7 @@ void ShareRow::refresh() {
         case State::Alone: show("Friends could see this", "Add friends", Button::Kind::Plain); break;
         case State::Private: show("Only you see this", "Share", Button::Kind::Neutral); break;
         case State::Waiting: show("Waiting for a connection", "Stop sharing", Button::Kind::Plain); break;
+        case State::Unknown: show("Looking up who sees this", "Stop sharing", Button::Kind::Plain); break;
         case State::Shared: show("Friends see this", "Stop sharing", Button::Kind::Plain); break;
     }
     connect(key_, &Pressable::clicked, this, &ShareRow::act);
@@ -69,6 +73,7 @@ void ShareRow::act() {
             if (share_) share_();
             break;
         case State::Waiting:
+        case State::Unknown:
         case State::Shared: friends_.unshare(uid_); break;
     }
 }
@@ -86,10 +91,9 @@ void ShareRow::place() {
     key_->setPosition(QPointF(width() - key_->width() + (plain ? 12 : 0), (height() - touch::TARGET) / 2));
     const double room = std::max(1.0, key_->x() - 6);
     double size = 16;
-    while (size > 13 && QFontMetricsF(type::text(size)).horizontalAdvance(text_->text()) > room) --size;
+    while (type::scale() <= 1 && size > 13 && QFontMetricsF(type::text(size)).horizontalAdvance(text_->text()) > room) --size;
     text_->setFont(type::text(size));
-    text_->setWidth(room);
-    text_->setPosition(QPointF(0, (height() - text_->implicitHeight()) / 2));
+    text_->setPosition(QPointF(0, (height() - text_->fit(room, 2)) / 2));
 }
 
 }  // namespace hermes::gym

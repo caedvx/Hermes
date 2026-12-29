@@ -4,6 +4,7 @@
 #include "hermes/friends/pieces.hpp"
 #include "hermes/friends/words.hpp"
 #include "hermes/ui/controls/text_field.hpp"
+#include "hermes/ui/scene/spoken.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QTimer>
@@ -117,8 +118,10 @@ void PeoplePage::rebuild() {
     }
     const QString code = people_.code.isEmpty() ? QStringLiteral("Not here yet") : codeText(people_.code);
     auto* big = new Text(code, type::text(44, QFont::Bold), people_.code.isEmpty() ? colors::Ink3 : colors::Ink, in);
+    // Letter by letter.
+    if (!people_.code.isEmpty()) speakAs(big, QString(code).remove(QLatin1Char(' ')).split(QString(), Qt::SkipEmptyParts).join(QLatin1Char(' ')));
     add(big, 0, [big, code](double width) {
-        big->setFont(type::text(gym::fitted(code, width, 44, 20), QFont::Bold));
+        big->setFont(type::exact(gym::fitted(code, width, 44, 20), QFont::Bold));
         big->setWidth(width);
         return big->implicitHeight();
     });
@@ -157,6 +160,7 @@ void PeoplePage::rebuild() {
         auto* name = new Text(each.name, type::text(17, QFont::DemiBold), colors::Ink, row);
         auto* remove = new TwiceButton(QStringLiteral("Remove"), QStringLiteral("Tap again"), row);
         connect(remove, &TwiceButton::confirmed, this, [this, id = each.id] { emit removed(id); });
+        speakAbout(remove, each.name);
         add(row, std::exchange(before, 0), [=, last = each.id == people_.friends.back().id](double width) {
             constexpr double HIGH = 56;
             remove->setSize(QSizeF(remove->implicitWidth(), touch::TARGET));
