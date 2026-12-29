@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "hermes/history/history_page.hpp"
 #include "hermes/run/format.hpp"
 #include "hermes/run/hold_button.hpp"
 #include "hermes/run/run_page.hpp"

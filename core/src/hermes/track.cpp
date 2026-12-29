@@ -22,7 +22,7 @@ double metersBetween(const Fix& a, const Fix& b) {
     return 2 * EARTH_RADIUS_M * std::asin(std::min(1.0, std::sqrt(h)));
 }
 
-Course course(std::span<const Fix> fixes, std::span<const Pause> pauses) {
+Course course(std::span<const Fix> fixes, std::span<const Pause> pauses, Sport, bool) {
     Course c;
     TrackReport& r = c.total;
     const auto paused = [&](const Fix& from, const Fix& to) {

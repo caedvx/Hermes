@@ -77,7 +77,8 @@ std::int64_t nextWorkout(const GymStore& store, const QString& day) {
 std::set<Muscle> targets(const GymStore& store, const QString& day, std::int64_t workout) {
     std::set<Muscle> all;
     for (const GymExercise& each : store.exercises(workout))
-        if (setsLeft(store, day, each) > 0) all.insert_range(store.muscles(each.id));
+        if (setsLeft(store, day, each) > 0)
+            for (const Muscle muscle : store.muscles(each.id)) all.insert(muscle);
     return all;
 }
 

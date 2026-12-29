@@ -5,10 +5,11 @@
 #include "hermes/coach.hpp"
 #include "hermes/fix_store.hpp"
 #include "hermes/gym/gym_screen.hpp"
-#include "hermes/gym/history_page.hpp"
+#include "hermes/history/history_page.hpp"
 #include "hermes/gym/home_page.hpp"
 #include "hermes/gym_store.hpp"
 #include "hermes/map/map_style.hpp"
+#include "hermes/phone.hpp"
 #include "hermes/recorder.hpp"
 #include "hermes/replay_source.hpp"
 #include "hermes/rest_timer.hpp"
@@ -17,7 +18,6 @@
 #include "hermes/run/run_screen.hpp"
 #if defined(Q_OS_ANDROID)
 #include "hermes/android/android_source.hpp"
-#include "hermes/android/gym_phone.hpp"
 #elif defined(Q_OS_IOS)
 #include "hermes/ios/ios_source.hpp"
 #endif

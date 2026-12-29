@@ -15,6 +15,11 @@ public:
     Recorder(FixStore& store, LocationSource& source);
     /// Also asks for location again when an open recording was refused it.
     void start();
+    /// For the next recording that starts.
+    void prepare(Sport sport, bool autoPause) { sport_ = sport, autoPause_ = autoPause; }
+    Sport sport() const { return sport_; }
+    /// Standing still, noticed by itself.
+    bool standing() const { return course_.standing.size() && !course_.standing.back().endMs; }
     /// Goes on with the recording a crash left open, if there is one.
     void resume();
     /// Closes the open recording, including one a crash left behind, and returns it. One that never moved is dropped.
@@ -46,6 +51,8 @@ private:
     std::vector<Fix> fixes_;
     std::vector<Pause> pauses_;
     Course course_;
+    Sport sport_ = Sport::Run;
+    bool autoPause_ = false;
 };
 
 }  // namespace hermes

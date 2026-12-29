@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include "hermes/android/gym_phone.hpp"
+#include "hermes/phone.hpp"
 
 #include <QCoreApplication>
 #include <QJniObject>
@@ -36,5 +36,11 @@ void pickFile(const QString& path, std::function<void(bool copied)> done) {
         QMetaObject::invokeMethod(qApp, [done, copied] { done(copied); }, Qt::QueuedConnection);
     });
 }
+
+void pickFiles(const QString&, std::function<void(const QStringList&)>) {}
+void shareText(const QString&) {}
+void shareFile(const QString&, const QString&) {}
+void remindAt(int, qint64, const QString&, const QString&) {}
+void tick() {}
 
 }  // namespace hermes::phone

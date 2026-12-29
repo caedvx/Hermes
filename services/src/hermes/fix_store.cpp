@@ -64,7 +64,7 @@ FixStore::FixStore(const QString& path) : connection_(QUuid::createUuid().toStri
 
 FixStore::~FixStore() { QSqlDatabase::removeDatabase(connection_); }
 
-std::int64_t FixStore::begin(std::int64_t startMs) {
+std::int64_t FixStore::begin(std::int64_t startMs, Sport, bool) {
     return run(connection_, "INSERT INTO recording(start_ms) VALUES(?)", {qlonglong(startMs)}).lastInsertId().toLongLong();
 }
 
@@ -173,6 +173,23 @@ void FixStore::addFrom(const QString& path) {
             }
         });
     });
+}
+
+std::optional<Recording> FixStore::recording(std::int64_t id) const {
+    for (const Recording& each : finished())
+        if (each.id == id) return each;
+    return std::nullopt;
+}
+
+TrackReport FixStore::summary(std::int64_t recording) { return report(fixes(recording), pauses(recording)); }
+void FixStore::setDetails(std::int64_t, Sport, const QString&, const QString&) {}
+void FixStore::restore(std::int64_t) {}
+
+std::int64_t FixStore::add(const Recording& like, const std::vector<Fix>& fixes, const std::vector<Pause>&) {
+    const std::int64_t id = begin(like.startMs);
+    for (const Fix& fix : fixes) append(id, fix);
+    finish(id);
+    return id;
 }
 
 }  // namespace hermes

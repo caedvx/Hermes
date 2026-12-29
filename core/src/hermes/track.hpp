@@ -21,6 +21,8 @@ struct Fix {
     bool operator==(const Fix&) const = default;
 };
 
+enum class Sport { Run, Ride, Walk, Hike };
+
 /// A longer silence than this splits the track; nothing is measured or drawn across it.
 inline constexpr std::int64_t GAP_MS = 10'000;
 
@@ -29,6 +31,8 @@ struct TrackReport {
     std::int64_t durationMs = 0;
     /// Without pauses and gaps.
     std::int64_t movingMs = 0;
+    /// Climbs of more than 3 m, on smoothed altitude.
+    double climbMeters = 0;
     std::int64_t longestGapMs = 0;
     int gapsOver10s = 0;
     std::size_t fixes = 0;
@@ -47,6 +51,8 @@ struct Pause {
 struct Mark {
     double meters = 0;
     std::int64_t movingMs = 0;
+    /// Smoothed; nothing where the phone gave none.
+    std::optional<double> altitude = {};
 };
 
 /// A run worked out from its fixes. The line breaks at pauses and gaps.
@@ -54,11 +60,13 @@ struct Course {
     TrackReport total;
     std::vector<std::vector<Fix>> lines;
     std::vector<Mark> marks;
+    /// Where the runner stood still, when asked for; not measured, like the pauses by hand.
+    std::vector<Pause> standing;
 };
 
 /// Fixes that are not newer than the one before them are left out; vague ones and ones nobody could have run to are
 /// counted but not measured.
-Course course(std::span<const Fix> fixes, std::span<const Pause> pauses = {});
+Course course(std::span<const Fix> fixes, std::span<const Pause> pauses = {}, Sport sport = Sport::Run, bool autoPause = false);
 TrackReport report(std::span<const Fix> fixes, std::span<const Pause> pauses = {});
 
 /// The running time when the run had come this far; nothing if it never did.

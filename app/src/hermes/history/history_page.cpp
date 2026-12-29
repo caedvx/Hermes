@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include "hermes/gym/history_page.hpp"
+#include "hermes/history/history_page.hpp"
 
 #include "hermes/gym/format.hpp"
 #include "hermes/gym/parts.hpp"

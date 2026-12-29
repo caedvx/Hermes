@@ -222,4 +222,8 @@ std::vector<std::int64_t> platesPerSide(std::int64_t grams) {
     return plates;
 }
 
+ExerciseKind kindOf(const LibraryExercise& exercise) {
+    return exercise.equipment == Equipment::Bodyweight ? ExerciseKind::Bodyweight : ExerciseKind::Weighted;
+}
+
 }  // namespace hermes

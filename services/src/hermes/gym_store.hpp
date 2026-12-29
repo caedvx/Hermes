@@ -28,9 +28,15 @@ struct GymWorkout {
     bool operator==(const GymWorkout&) const = default;
 };
 
+/// Warm-ups count towards no total, muscle or record.
+enum class SetKind { Normal, WarmUp, Drop };
+
 struct GymSet {
     std::optional<std::int64_t> grams;
     std::optional<int> reps;
+    /// For timed exercises, in place of reps.
+    std::optional<int> seconds = {};
+    SetKind kind = SetKind::Normal;
     bool operator==(const GymSet&) const = default;
 };
 
@@ -50,6 +56,22 @@ struct GymDay {
     };
     std::vector<Entry> entries;
     bool operator==(const GymDay&) const = default;
+};
+
+/// The best of one exercise, warm-ups left out; nothing where no set qualifies.
+struct GymBest {
+    struct One {
+        QString day;
+        GymSet set;
+        bool operator==(const One&) const = default;
+    };
+    std::optional<One> heaviest;
+    /// By the estimated one-rep max, and that estimate.
+    std::optional<One> strongest;
+    std::int64_t oneRepMax = 0;
+    std::optional<One> mostReps;
+    std::optional<One> longest;
+    bool operator==(const GymBest&) const = default;
 };
 
 /// By set number, from 1.
@@ -113,6 +135,23 @@ public:
     GymSets lastBefore(const QString& day, std::int64_t exercise) const;
     /// The latest days with sets, newest first.
     std::vector<GymDay> history(int days) const;
+
+    ExerciseKind kind(std::int64_t exercise) const;
+    /// For an exercise the library does not know.
+    void setKind(std::int64_t exercise, ExerciseKind kind);
+    GymBest best(std::int64_t exercise) const;
+    /// Every exercise with sets, the one done last first.
+    std::vector<GymExercise> trained() const;
+
+    /// The user's own words for a day; both may be empty.
+    QString title(const QString& day) const;
+    QString note(const QString& day) const;
+    void setDetails(const QString& day, const QString& title, const QString& note);
+    /// The same on every device, for sharing: a UUIDv7 made when first asked for.
+    QString uid(const QString& day);
+    /// Takes the day's sets out of every list; restoreDay() brings them back.
+    void removeDay(const QString& day);
+    void restoreDay(const QString& day);
 
     std::int64_t setting(const char* key, std::int64_t otherwise) const;
     void set(const char* key, std::int64_t value);

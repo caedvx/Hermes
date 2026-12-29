@@ -1,4 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-add_executable(hermes_app_tests main.cpp frame_meter_test.cpp map_style_test.cpp run_test.cpp figure_test.cpp gym_test.cpp)
-target_link_libraries(hermes_app_tests PRIVATE hermes_proof_screens hermes_warnings Catch2::Catch2)
-catch_discover_tests(hermes_app_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+# One program per part, so each builds without the others.
+function(hermes_app_test part libraries)
+  add_executable(hermes_${part}_tests main.cpp ${ARGN})
+  target_link_libraries(hermes_${part}_tests PRIVATE ${libraries} hermes_warnings Catch2::Catch2)
+  catch_discover_tests(hermes_${part}_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endfunction()
+hermes_app_test(gym hermes_gym gym_test.cpp figure_test.cpp)
+hermes_app_test(run "hermes_run;hermes_history" run_test.cpp)
+hermes_app_test(history hermes_history history_test.cpp)
+hermes_app_test(friends hermes_friends friends_screen_test.cpp)
+hermes_app_test(window hermes_proof_screens window_test.cpp frame_meter_test.cpp map_style_test.cpp)

@@ -187,6 +187,9 @@ std::vector<gym::HistoryEntry> historyEntries(FixStore& store) {
         }
         const TrackReport& total = at->second.total;
         all.push_back({.day = gymDay(startOf(run)),
+                       .sport = run.sport,
+                       .meters = total.meters,
+                       .activeMs = total.movingMs,
                        .detail = QStringLiteral("Run"),
                        .right = QStringLiteral("%1 km").arg(kmText(total.meters)),
                        .rightDetail = timeText(total.movingMs),

@@ -10,6 +10,14 @@ namespace hermes {
 struct Recording {
     std::int64_t id = 0;
     std::int64_t startMs = 0;
+    Sport sport = Sport::Run;
+    bool autoPause = false;
+    /// The user's own words; both may be empty.
+    QString title = {};
+    QString note = {};
+    /// The same on every device, for sharing: a UUIDv7.
+    QString uid = {};
+    bool imported = false;
     bool operator==(const Recording&) const = default;
 };
 
@@ -22,7 +30,7 @@ public:
     FixStore(const FixStore&) = delete;
     FixStore& operator=(const FixStore&) = delete;
 
-    std::int64_t begin(std::int64_t startMs);
+    std::int64_t begin(std::int64_t startMs, Sport sport = Sport::Run, bool autoPause = false);
     void append(std::int64_t recording, const Fix& fix);
     void finish(std::int64_t recording);
     std::optional<std::int64_t> unfinished() const;
@@ -33,8 +41,15 @@ public:
     std::vector<Pause> pauses(std::int64_t recording) const;
     /// Finished recordings, newest first.
     std::vector<Recording> finished() const;
-    /// Deletes the recording and everything in it for good.
+    std::optional<Recording> recording(std::int64_t id) const;
+    /// Worked out once and kept, so a list of hundreds stays quick.
+    TrackReport summary(std::int64_t recording);
+    void setDetails(std::int64_t recording, Sport sport, const QString& title, const QString& note);
+    /// Out of every list; restore() brings it back.
     void remove(std::int64_t recording);
+    void restore(std::int64_t recording);
+    /// Stores a finished recording in one go. `like` gives everything but the id; without a uid it gets one.
+    std::int64_t add(const Recording& like, const std::vector<Fix>& fixes, const std::vector<Pause>& pauses = {});
 
     /// Grows with every change made through this store.
     std::int64_t changes() const;

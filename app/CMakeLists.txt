@@ -45,12 +45,19 @@ add_library(hermes_run STATIC ${run_sources})
 target_include_directories(hermes_run PUBLIC src)
 target_link_libraries(hermes_run PUBLIC hermes_gym hermes_map PRIVATE hermes_warnings)
 
+foreach(part history friends)
+  file(GLOB part_sources CONFIGURE_DEPENDS src/hermes/${part}/*.cpp src/hermes/${part}/*.hpp)
+  add_library(hermes_${part} STATIC ${part_sources})
+  target_include_directories(hermes_${part} PUBLIC src)
+  target_link_libraries(hermes_${part} PUBLIC hermes_gym hermes_map PRIVATE hermes_warnings)
+endforeach()
+
 add_library(hermes_proof_screens STATIC
   proof/frame_meter.cpp proof/frame_meter.hpp
   proof/map_screen.cpp proof/map_screen.hpp
   proof/proof_window.cpp proof/proof_window.hpp)
 target_include_directories(hermes_proof_screens PUBLIC proof)
-target_link_libraries(hermes_proof_screens PUBLIC hermes_run PRIVATE hermes_warnings)
+target_link_libraries(hermes_proof_screens PUBLIC hermes_run hermes_history hermes_friends PRIVATE hermes_warnings)
 
 qt_add_executable(hermes-proof proof/main.cpp)
 # Sql by name: Qt packages a module's plugins, here the SQLite driver, only for modules the program itself links.

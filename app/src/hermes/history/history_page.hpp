@@ -2,6 +2,7 @@
 #pragma once
 
 #include "hermes/gym/figure.hpp"
+#include "hermes/gym/history_entry.hpp"
 #include "hermes/gym/page.hpp"
 
 #include <functional>
@@ -19,18 +20,6 @@ class Tween;
 namespace hermes::gym {
 
 class Row;
-
-/// Something for the history that is no gym day, such as a run.
-struct HistoryEntry {
-    QString day;
-    QString detail;
-    QString right;
-    QString rightDetail;
-    QImage picture;
-    /// Makes the page it opens.
-    std::function<Page*(QQuickItem* parent)> open;
-};
-using HistoryEntries = std::vector<HistoryEntry>;
 
 /// The last weeks' sets as bars, and every gym day and other entry, newest first.
 class HistoryPage : public Page {

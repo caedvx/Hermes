@@ -19,6 +19,9 @@ inline constexpr int MUSCLES = 19;
 
 enum class Equipment { Barbell, Dumbbell, Cable, Machine, Bodyweight, Other };
 
+/// Timed ones are held, not repeated. Bodyweight ones may carry extra weight.
+enum class ExerciseKind { Weighted, Bodyweight, Timed };
+
 struct LibraryExercise {
     std::string_view name;
     BodyPart part;
@@ -33,6 +36,8 @@ std::span<const LibraryExercise> exerciseLibrary();
 const LibraryExercise* findExercise(std::string_view name);
 /// For a name like "Leg raise": what every exercise ending in it trains, or nothing when they differ.
 std::vector<Muscle> likelyMuscles(std::string_view name);
+
+ExerciseKind kindOf(const LibraryExercise& exercise);
 
 std::string_view nameOf(BodyPart part);
 std::string_view nameOf(Equipment equipment);

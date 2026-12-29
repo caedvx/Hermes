@@ -385,4 +385,18 @@ void GymStore::replaceFrom(const QString& path) {
     });
 }
 
+ExerciseKind GymStore::kind(std::int64_t exercise) const {
+    const LibraryExercise* known = findExercise(name(exercise).toStdString());
+    return known ? kindOf(*known) : ExerciseKind::Weighted;
+}
+void GymStore::setKind(std::int64_t, ExerciseKind) {}
+GymBest GymStore::best(std::int64_t) const { return {}; }
+std::vector<GymExercise> GymStore::trained() const { return {}; }
+QString GymStore::title(const QString&) const { return {}; }
+QString GymStore::note(const QString&) const { return {}; }
+void GymStore::setDetails(const QString&, const QString&, const QString&) {}
+QString GymStore::uid(const QString& day) { return day; }
+void GymStore::removeDay(const QString&) {}
+void GymStore::restoreDay(const QString&) {}
+
 }  // namespace hermes

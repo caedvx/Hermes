@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-#include "hermes/gym/history_page.hpp"
+#include "hermes/gym/history_entry.hpp"
 #include "hermes/fix_store.hpp"
 
 namespace hermes::map {
 class MapItem;
+}
+
+namespace hermes::ui {
+class RoundedRect;
 }
 
 namespace hermes::run {
