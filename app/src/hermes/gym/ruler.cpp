@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "hermes/gym/ruler.hpp"
 
+#include "hermes/gym/format.hpp"
 #include "hermes/ui/anim/tween.hpp"
 #include "hermes/ui/scene/rounded_rect.hpp"
 #include "hermes/ui/theme/theme.hpp"
@@ -19,6 +20,8 @@ using namespace ui;
 namespace {
 constexpr double SLOP = 5;
 constexpr double NEEDLE = 40;
+/// In steps: a weight in whole grams lies this near its step in pounds.
+constexpr double NEAR = 1e-3;
 }  // namespace
 
 Ruler::Ruler(const Scale& scale, QQuickItem* parent)
@@ -70,7 +73,7 @@ void Ruler::tapAt(double x) {
     if (std::abs(off) < 12) return;
     // From between two steps to the next one that way.
     const double steps = value_ / scale_.step;
-    const double next = off > 0 ? std::floor(steps + 1e-6) + 1 : std::ceil(steps - 1e-6) - 1;
+    const double next = off > 0 ? std::floor(steps + NEAR) + 1 : std::ceil(steps - NEAR) - 1;
     choose(std::clamp(next * scale_.step, scale_.least, scale_.most));
     letGo();
 }
@@ -128,7 +131,7 @@ void Ruler::paint(QPainter* painter) {
         painter->drawRoundedRect(QRectF(x(value) - 1, 2, 2, written ? 31 : 19), 1, 1);
         if (!written) continue;
         painter->setPen(colors::Ink3);
-        painter->drawText(QRectF(x(value) - 40, 40, 80, 22), Qt::AlignHCenter | Qt::AlignTop, QString::number(value / scale_.unit));
+        painter->drawText(QRectF(x(value) - 40, 40, 80, 22), Qt::AlignHCenter | Qt::AlignTop, scale_.time ? clock(static_cast<int>(value)) : QString::number(value / scale_.unit));
     }
     if (mark_) {
         painter->setPen(Qt::NoPen);

@@ -4,6 +4,7 @@
 #include "hermes/gym/parts.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/controls/text_field.hpp"
+#include "hermes/ui/scene/scroll_view.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
 #include <QFontMetricsF>
@@ -42,33 +43,44 @@ private:
     Paragraph* text_;
 };
 
-/// A suggested workout: what it would be, what falls out, and the button that makes it so.
+/// A suggested workout: what it would be, what falls out, and the button that makes it so. Once done, a way back and
+/// a way there.
 class PlanCard : public QQuickItem {
 public:
-    PlanCard(const WorkoutPlan& plan, const GymStore& store, QQuickItem* parent)
-        : QQuickItem(parent),
-          ground_(new RoundedRect(this)),
-          name_(new Text(plan.name, type::text(18, QFont::Bold), colors::Ink, this)),
-          accept(new Button(QString(), Button::Kind::Primary, this)) {
+    PlanCard(const Coach& coach, std::size_t turn, std::size_t number, const GymStore& store, QQuickItem* parent)
+        : QQuickItem(parent), ground_(new RoundedRect(this)) {
+        const WorkoutPlan& plan = coach.turns()[turn].plans[number];
+        const auto done = coach.accepted(turn, number);
+        const auto all = store.workouts();
+        const auto at = std::ranges::find(all, done ? done->workout : plan.workout, &GymWorkout::id);
+        name_ = new Text(plan.name, type::text(18, QFont::Bold), colors::Ink, this);
         ground_->setColor(colors::Panel);
         ground_->setRadius(18);
         ground_->setBorder(colors::Line, 1);
-        std::vector<GymExercise> now;
-        if (plan.workout) now = store.exercises(plan.workout);
+        const bool change = done ? !done->added : at != all.end();
+        std::vector<GymExercise> before;
+        if (change) before = done ? done->before : store.exercises(plan.workout);
         const auto same = [](const QString& a) { return [a](const auto& b) { return a.compare(b.name, Qt::CaseInsensitive) == 0; }; };
         for (const PlannedExercise& each : plan.exercises) {
-            const bool added = plan.workout && std::ranges::none_of(now, same(each.name));
+            const bool added = change && std::ranges::none_of(before, same(each.name));
+            const QString sets = each.sets == 1 ? QStringLiteral("1 set") : QStringLiteral("%1 sets").arg(each.sets);
             lines_.push_back({new Text(each.name, type::text(16), added ? colors::Ink : colors::Ink2, this),
-                              new Text(added ? QStringLiteral("New, %1 sets").arg(each.sets) : QStringLiteral("%1 sets").arg(each.sets),
-                                       type::text(15), colors::Ink3, this)});
+                              new Text(added ? QStringLiteral("New, %1").arg(sets) : sets, type::text(15), colors::Ink3, this)});
         }
-        for (const GymExercise& each : now)
+        for (const GymExercise& each : before)
             if (std::ranges::none_of(plan.exercises, same(each.name)))
                 lines_.push_back({new Text(each.name, type::text(16), colors::Ink3, this),
                                   new Text(QStringLiteral("Taken out"), type::text(15), colors::Ink3, this)});
-        const auto all = store.workouts();
-        const auto old = std::ranges::find(all, plan.workout, &GymWorkout::id);
-        accept->setLabel(old == all.end() ? QStringLiteral("Add workout") : QStringLiteral("Change %1").arg(old->name));
+        if (!done) {
+            accept = new Button(change ? QStringLiteral("Change %1").arg(at->name) : QStringLiteral("Add workout"),
+                                Button::Kind::Primary, this);
+            return;
+        }
+        check_ = new Glyph(Sign::Check, 18, colors::Ink, this);
+        done_ = new Text(done->added ? QStringLiteral("Added %1").arg(plan.name) : QStringLiteral("Changed %1").arg(done->name),
+                         type::text(16, QFont::DemiBold), colors::Ink, this);
+        if (coach.canUndo(turn, number)) undo = new Button(QStringLiteral("Undo"), Button::Kind::Plain, this);
+        if (at != all.end()) open = new Button(QStringLiteral("Open"), Button::Kind::Plain, this);
     }
     double wrap(double width) {
         name_->setPosition(QPointF(16, 14));
@@ -80,9 +92,22 @@ public:
             left->setWidth(width - 32 - right->implicitWidth() - 12);
             y += left->implicitHeight() + 8;
         }
-        accept->setPosition(QPointF(12, y + 6));
-        accept->setSize(QSizeF(width - 24, 50));
-        setSize(QSizeF(width, y + 6 + 50 + 12));
+        if (accept) {
+            accept->setPosition(QPointF(12, y + 6));
+            accept->setSize(QSizeF(width - 24, FOOT_ROW));
+        } else {
+            double right = width - 4;
+            for (Button* button : {open, undo}) {
+                if (!button) continue;
+                button->setSize(QSizeF(button->implicitWidth(), touch::TARGET));
+                right -= button->width();
+                button->setPosition(QPointF(right, y + 6 + (FOOT_ROW - touch::TARGET) / 2));
+            }
+            check_->setPosition(QPointF(16, y + 6 + (FOOT_ROW - check_->height()) / 2));
+            done_->setPosition(QPointF(42, y + 6 + (FOOT_ROW - done_->implicitHeight()) / 2));
+            done_->setWidth(std::max(1.0, right - 42 - 4));
+        }
+        setSize(QSizeF(width, y + 6 + FOOT_ROW + 12));
         ground_->setSize(size());
         return height();
     }
@@ -91,9 +116,16 @@ private:
     RoundedRect* ground_;
     Text* name_;
     std::vector<std::pair<Text*, Text*>> lines_;
+    Glyph* check_ = nullptr;
+    Text* done_ = nullptr;
+    /// The button's row, as high once it is done, so nothing below moves.
+    static constexpr double FOOT_ROW = 50;
 
 public:
-    Button* accept;
+    /// Null where there is none to press.
+    Button* accept = nullptr;
+    Button* undo = nullptr;
+    Button* open = nullptr;
 };
 
 }  // namespace
@@ -226,6 +258,9 @@ void CoachPage::send() {
     ask(question);
 }
 
+double CoachPage::place() const { return static_cast<const ScrollView*>(column()->parentItem())->offset(); }
+void CoachPage::setPlace(double place) { static_cast<ScrollView*>(column()->parentItem())->scrollTo(place); }
+
 void CoachPage::ask(const QString& question) { coach_.ask(question, day_); }
 
 void CoachPage::rebuild() {
@@ -245,16 +280,28 @@ void CoachPage::rebuild() {
             items_.push_back({row, items_.size() == 1 ? 10.0 : 0.0, false});
         }
     }
-    for (const CoachTurn& turn : coach_.turns()) {
+    for (std::size_t at = 0; at < coach_.turns().size(); ++at) {
+        const CoachTurn& turn = coach_.turns()[at];
         if (turn.mine) {
             items_.push_back({new Bubble(turn.text, in), 20, true});
             continue;
         }
         if (!turn.text.isEmpty()) say(turn.text, colors::Ink, 14);
-        for (const WorkoutPlan& plan : turn.plans) {
-            auto* card = new PlanCard(plan, store_, in);
-            connect(card->accept, &Pressable::clicked, this, [this, plan] {
-                if (const std::int64_t workout = coach_.apply(plan)) emit openWorkout(workout);
+        for (std::size_t number = 0; number < turn.plans.size(); ++number) {
+            auto* card = new PlanCard(coach_, at, number, store_, in);
+            const auto on = [&](Button* button, auto act) {
+                if (button) connect(button, &Pressable::clicked, this, act);
+            };
+            on(card->accept, [this, at, number] {
+                coach_.accept(at, number);
+                rebuild();
+            });
+            on(card->undo, [this, at, number] {
+                coach_.undo(at, number);
+                rebuild();
+            });
+            on(card->open, [this, at, number] {
+                if (const auto done = coach_.accepted(at, number)) emit openWorkout(done->workout);
             });
             items_.push_back({card, 14, false});
         }

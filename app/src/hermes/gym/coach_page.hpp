@@ -44,6 +44,9 @@ public:
     CoachPage(Coach& coach, const GymStore& store, const QString& day, QQuickItem* parent);
     ui::TextField* field() const { return field_; }
     void send();
+    /// How far down the talk is scrolled, to come back to.
+    double place() const;
+    void setPlace(double place);
 
 signals:
     void openWorkout(qint64 workout);

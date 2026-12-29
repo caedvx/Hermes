@@ -64,6 +64,9 @@ struct Course {
     std::vector<Pause> standing;
 };
 
+/// Grows whenever course() measures differently than before, so that kept totals are worked out again.
+inline constexpr int COURSE_VERSION = 1;
+
 /// Fixes that are not newer than the one before them are left out; vague ones and ones nobody could have run to are
 /// counted but not measured.
 Course course(std::span<const Fix> fixes, std::span<const Pause> pauses = {}, Sport sport = Sport::Run, bool autoPause = false);

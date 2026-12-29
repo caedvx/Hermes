@@ -52,7 +52,15 @@ void EditPage::rebuild() {
     });
     setsLabel_ = new Text(QStringLiteral("Sets"), type::text(14), colors::Ink3, in);
     for (const GymExercise& each : store_.exercises(workout_.id)) {
-        Line line{new Paragraph(each.name, type::text(17, QFont::DemiBold), colors::Ink, in), nullptr, {}};
+        const bool own = !findExercise(each.name.toStdString());
+        // Below the name, so a tap on it is the row's.
+        Row* under = own ? new Row(QString(), QString(), QString(), in) : nullptr;
+        Line line{new Paragraph(each.name, type::text(17, QFont::DemiBold), colors::Ink, in), nullptr, {}, under};
+        if (own) {
+            under->setHairline(false);
+            under->setChevron();
+            connect(under, &Pressable::clicked, this, [this, id = each.id] { emit openOwn(id); });
+        }
         const auto key = [&](Sign sign, auto act) {
             auto* made = new Key(sign, false, in);
             made->setBare();
@@ -91,8 +99,12 @@ double EditPage::lay(double width) {
     }
     for (const Line& line : lines_) {
         double x = width + 12 - 3 * TIGHT - COUNT - 8;
-        const double tall = std::max(56.0, line.name->wrap(x - 8) + 12);
+        const double tall = std::max(56.0, line.name->wrap(x - 8 - (line.own ? 26 : 0)) + 12);
         line.name->setPosition(QPointF(0, y + (tall - line.name->height()) / 2 + 1));
+        if (line.own) {
+            line.own->setPosition(QPointF(0, y));
+            line.own->setSize(QSizeF(x - 10, tall));
+        }
         for (QQuickItem* key : line.keys) {
             key->setPosition(QPointF(x, y + (tall - 48) / 2));
             key->setSize(QSizeF(TIGHT, 48));
@@ -224,32 +236,54 @@ double PickPage::lay(double width) {
 
 // ---------------------------------------------------------------- an exercise of one's own
 
-OwnPage::OwnPage(GymStore& store, const GymWorkout& workout, const QString& name, QQuickItem* parent) : Page(parent) {
+OwnPage::OwnPage(GymStore& store, const GymWorkout& workout, const QString& name, QQuickItem* parent)
+    : Page(parent), store_(store) {
     setBack(QStringLiteral("Exercises"));
+    build(name, ExerciseKind::Weighted, {}, QStringLiteral("Add to %1").arg(workout.name));
+    connect(add_, &Pressable::clicked, this, [this, id = workout.id, name] { this->store(store_.addExercise(id, name)); });
+}
+
+OwnPage::OwnPage(GymStore& store, const QString& from, std::int64_t exercise, QQuickItem* parent) : Page(parent), store_(store) {
+    setBack(from);
+    build(store.name(exercise), store.kind(exercise), store.muscles(exercise), QStringLiteral("Save"));
+    connect(add_, &Pressable::clicked, this, [this, exercise] { this->store(exercise); });
+}
+
+void OwnPage::build(const QString& name, ExerciseKind kind, const std::vector<Muscle>& main, const QString& button) {
     QQuickItem* in = column();
-    title_ = new Text(name, type::text(27, QFont::Bold), colors::Ink, in);
+    title_ = new Paragraph(name, type::text(27, QFont::Bold), colors::Ink, in);
+    counts_ = new Text(QStringLiteral("What do you count?"), type::text(16), colors::Ink2, in);
+    kind_ = new Segments({QStringLiteral("Weight and reps"), QStringLiteral("Reps"), QStringLiteral("Time")}, in);
+    kind_->select(static_cast<int>(kind));
     hint_ = new Text(QStringLiteral("Which muscles does it train most?"), type::text(16), colors::Ink2, in);
     for (int muscle = 0; muscle < MUSCLES; ++muscle) {
         auto* chip = new Chip(text(nameOf(static_cast<Muscle>(muscle))), in);
+        chip->setOn(std::ranges::contains(main, static_cast<Muscle>(muscle)));
         connect(chip, &Pressable::clicked, chip, [chip] { chip->setOn(!chip->on()); });
         muscles_.push_back(chip);
     }
-    add_ = new Button(QStringLiteral("Add to %1").arg(workout.name), Button::Kind::Primary, in);
-    connect(add_, &Pressable::clicked, this, [this, &store, workout, name] {
-        std::vector<Muscle> main;
-        for (std::size_t i = 0; i < muscles_.size(); ++i)
-            if (muscles_[i]->on()) main.push_back(static_cast<Muscle>(i));
-        store.setMuscles(store.addExercise(workout.id, name), main);
-        emit added();
-    });
+    add_ = new Button(button, Button::Kind::Primary, in);
+}
+
+void OwnPage::store(std::int64_t exercise) {
+    std::vector<Muscle> main;
+    for (std::size_t i = 0; i < muscles_.size(); ++i)
+        if (muscles_[i]->on()) main.push_back(static_cast<Muscle>(i));
+    store_.setMuscles(exercise, main);
+    store_.setKind(exercise, static_cast<ExerciseKind>(kind_->selected()));
+    emit added();
 }
 
 double OwnPage::lay(double width) {
-    title_->setWidth(width);
-    double y = title_->implicitHeight() + 6;
+    double y = title_->wrap(width) + 8;
+    counts_->setPosition(QPointF(0, y));
+    y += counts_->implicitHeight() + 8;
+    kind_->setPosition(QPointF(0, y));
+    kind_->setSize(QSizeF(width, 50));
+    y += 50 + 22;
     hint_->setPosition(QPointF(0, y));
     hint_->setWidth(width);
-    y += hint_->implicitHeight() + 16;
+    y += hint_->implicitHeight() + 12;
     y += flow(muscles_, y, width) + 20;
     add_->setPosition(QPointF(0, y));
     add_->setSize(QSizeF(width, 58));

@@ -21,8 +21,18 @@ constexpr int MOST_SETS = 20;
 QString text(std::string_view view) { return QString::fromUtf8(view.data(), static_cast<qsizetype>(view.size())); }
 
 QString setLine(const GymSet& set) {
-    const QString reps = set.reps ? QString::number(*set.reps) : QStringLiteral("?");
-    return set.grams ? QStringLiteral("%1x%2").arg(static_cast<double>(*set.grams) / 1000).arg(reps) : reps + QStringLiteral(" reps");
+    const QString weight = set.grams ? QString::number(static_cast<double>(*set.grams) / 1000) : QString();
+    QString line;
+    if (set.seconds) {
+        line = QStringLiteral("%1 s").arg(*set.seconds);
+        if (set.grams) line += QStringLiteral(" with %1 kg").arg(weight);
+    } else {
+        const QString reps = set.reps ? QString::number(*set.reps) : QStringLiteral("?");
+        line = set.grams ? weight + QLatin1Char('x') + reps : reps + QStringLiteral(" reps");
+    }
+    if (set.kind == SetKind::WarmUp) line += QStringLiteral(" warm-up");
+    if (set.kind == SetKind::Drop) line += QStringLiteral(" drop");
+    return line;
 }
 
 QString planned(const WorkoutPlan& plan) {
@@ -49,6 +59,7 @@ Coach::Coach(GymStore& store, Account& account) : store_(store), account_(accoun
         if (whose_ == account_.email()) return;
         whose_ = account_.email();
         turns_.clear();
+        changes_.clear();
         problem_.clear();
         unanswered_.clear();
         emit changed();
@@ -63,14 +74,14 @@ QString Coach::context(const GymStore& store, const QString& day) {
             exercises << QStringLiteral("%1 x%2").arg(each.name).arg(each.sets);
         lines << QStringLiteral("%1, %2: %3").arg(workout.id).arg(workout.name, exercises.join(QStringLiteral(", ")));
     }
-    lines << QStringLiteral("Latest sessions (kg x reps):");
+    lines << QStringLiteral("Latest sessions (kg x reps, or seconds held; warm-ups count for nothing):");
     const auto sessions = store.history(DAYS);
     for (const GymDay& session : sessions) {
         QStringList entries;
         for (const GymDay::Entry& entry : session.entries) {
             QStringList sets;
             for (const GymSet& set : entry.sets) sets << setLine(set);
-            entries << entry.name + QLatin1Char(' ') + sets.join(QLatin1Char(' '));
+            entries << entry.name + QLatin1Char(' ') + sets.join(QStringLiteral(", "));
         }
         lines << session.day + QStringLiteral(": ") + entries.join(QStringLiteral("; "));
     }
@@ -148,5 +159,53 @@ void Coach::read(const QJsonObject& parsed) {
 }
 
 std::int64_t Coach::apply(const WorkoutPlan& plan) { return store_.setWorkout(plan.workout, plan.name, plan.exercises); }
+
+std::int64_t Coach::accept(std::size_t turn, std::size_t number) {
+    if (turn >= turns_.size() || number >= turns_[turn].plans.size()) return 0;
+    if (const auto done = accepted(turn, number)) return done->workout;
+    WorkoutPlan plan = turns_[turn].plans[number];
+    AcceptedPlan made;
+    const auto all = store_.workouts();
+    if (const auto old = std::ranges::find(all, plan.workout, &GymWorkout::id); old != all.end()) {
+        made.name = old->name;
+        made.before = store_.exercises(plan.workout);
+    } else {
+        plan.workout = 0;
+        made.added = true;
+    }
+    made.workout = apply(plan);
+    if (made.workout) changes_[{turn, number}] = {made, plan.name, store_.exercises(made.workout), ++order_};
+    return made.workout;
+}
+
+std::optional<AcceptedPlan> Coach::accepted(std::size_t turn, std::size_t plan) const {
+    const auto found = changes_.find({turn, plan});
+    return found == changes_.end() ? std::nullopt : std::optional(found->second.plan);
+}
+
+bool Coach::canUndo(std::size_t turn, std::size_t plan) const {
+    const auto found = changes_.find({turn, plan});
+    if (found == changes_.end()) return false;
+    const Change& change = found->second;
+    const std::int64_t workout = change.plan.workout;
+    const bool later = std::ranges::any_of(changes_, [&](const auto& each) {
+        return each.second.plan.workout == workout && each.second.order > change.order;
+    });
+    return !later && std::ranges::contains(store_.workouts(), GymWorkout{workout, change.name}) &&
+           store_.exercises(workout) == change.after;
+}
+
+void Coach::undo(std::size_t turn, std::size_t plan) {
+    if (!canUndo(turn, plan)) return;
+    const AcceptedPlan change = changes_.at({turn, plan}).plan;
+    if (change.added) {
+        store_.removeWorkout(change.workout);
+    } else {
+        std::vector<PlannedExercise> before;
+        for (const GymExercise& each : change.before) before.push_back({store_.name(each.id), each.sets});
+        store_.setWorkout(change.workout, change.name, before);
+    }
+    changes_.erase({turn, plan});
+}
 
 }  // namespace hermes

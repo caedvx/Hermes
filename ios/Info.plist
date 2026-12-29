@@ -29,6 +29,10 @@
     <false/>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Hermes records your route while you train, also with the screen locked.</string>
+    <key>UIFileSharingEnabled</key>
+    <true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <true/>
     <key>UIBackgroundModes</key>
     <array>
         <string>location</string>

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "hermes/gym/parts.hpp"
 #include "hermes/gym/toggle.hpp"
 #include "hermes/gym/undo_bar.hpp"
 #include "hermes/ui/controls/text_area.hpp"
 
+#include <QFont>
 #include <QQuickWindow>
 #include <catch2/catch_test_macros.hpp>
 
@@ -39,4 +41,11 @@ TEST_CASE("a note stops at its longest and grows with its lines") {
     const double one = area.wrap(200);
     area.setText("a\nb\nc\nd\ne");
     CHECK(area.wrap(200) > one);
+}
+
+TEST_CASE("a word longer than the line breaks instead of running off the screen") {
+    Paragraph words(QString(80, 'm'), QFont(), Qt::white, nullptr);
+    words.wrap(200);
+    CHECK(words.childItems().size() > 1);
+    for (const QQuickItem* line : words.childItems()) CHECK(line->implicitWidth() <= 201);
 }

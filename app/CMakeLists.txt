@@ -53,6 +53,8 @@ foreach(part history friends)
 endforeach()
 
 add_library(hermes_proof_screens STATIC
+  proof/app.cpp proof/app.hpp
+  proof/background.cpp proof/background.hpp
   proof/frame_meter.cpp proof/frame_meter.hpp
   proof/map_screen.cpp proof/map_screen.hpp
   proof/proof_window.cpp proof/proof_window.hpp)

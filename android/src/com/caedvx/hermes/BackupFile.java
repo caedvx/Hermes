@@ -67,7 +67,7 @@ public class BackupFile {
         }
     }
 
-    private static void pour(InputStream in, OutputStream out) throws IOException {
+    static void pour(InputStream in, OutputStream out) throws IOException {
         byte[] part = new byte[65536];
         for (int size = in.read(part); size > 0; size = in.read(part)) out.write(part, 0, size);
     }

@@ -166,6 +166,69 @@ TEST_CASE("a suggestion changes nothing until it is accepted") {
     CHECK(setup.coach.apply(plan) == 0);
 }
 
+TEST_CASE("an accepted suggestion is taken back exactly, and can be accepted again") {
+    Setup setup;
+    setup.signIn();
+    setup.store.setSets(1, setup.store.exercises(1)[2].id, 7);
+    const auto workouts = setup.store.workouts();
+    const auto exercises = setup.store.exercises(1);
+    setup.server.answer(R"({"reply":"Two.","workouts":[{"id":1,"name":"Legs","exercises":[{"name":"Front Squat","sets":3}]},)"
+                        R"({"id":0,"name":"Pull","exercises":[{"name":"Pull Up","sets":4}]}]})");
+    setup.ask("Help");
+    Coach& coach = setup.coach;
+    CHECK_FALSE(coach.accepted(1, 0));
+    CHECK_FALSE(coach.canUndo(1, 0));
+    CHECK(coach.accept(1, 0) == 1);
+    CHECK(coach.accept(1, 0) == 1);
+    REQUIRE(coach.accepted(1, 0));
+    CHECK_FALSE(coach.accepted(1, 0)->added);
+    const std::int64_t made = coach.accept(1, 1);
+    CHECK(coach.accepted(1, 1)->added);
+    CHECK(setup.store.workouts().size() == 2);
+    REQUIRE(coach.canUndo(1, 0));
+    coach.undo(1, 0);
+    CHECK(setup.store.workouts().front() == workouts.front());
+    CHECK(setup.store.exercises(1) == exercises);
+    CHECK_FALSE(coach.accepted(1, 0));
+    coach.undo(1, 1);
+    CHECK(setup.store.workouts() == workouts);
+    CHECK(coach.accept(1, 0) == 1);
+    CHECK(coach.accept(1, 1) != made);
+    CHECK(coach.accept(9, 9) == 0);
+}
+
+TEST_CASE("what was changed since is not taken back") {
+    Setup setup;
+    setup.signIn();
+    setup.server.answer(R"({"reply":"One.","workouts":[{"id":1,"name":"Legs","exercises":[{"name":"Front Squat","sets":3}]}]})");
+    setup.ask("Help");
+    setup.ask("Again");
+    Coach& coach = setup.coach;
+    coach.accept(1, 0);
+    coach.accept(3, 0);
+    CHECK_FALSE(coach.canUndo(1, 0));
+    CHECK(coach.canUndo(3, 0));
+    coach.undo(3, 0);
+    CHECK(coach.canUndo(1, 0));
+    setup.store.setSets(1, setup.store.exercises(1).front().id, 5);
+    CHECK_FALSE(coach.canUndo(1, 0));
+    coach.undo(1, 0);
+    CHECK(setup.store.exercises(1).size() == 1);
+    CHECK(coach.accepted(1, 0));
+    setup.account.signOut();
+    CHECK_FALSE(coach.accepted(1, 0));
+}
+
+TEST_CASE("a suggestion for a workout removed meanwhile becomes a new one") {
+    Setup setup;
+    setup.signIn();
+    setup.server.answer(R"({"reply":"One.","workouts":[{"id":1,"name":"Legs","exercises":[{"name":"Front Squat","sets":3}]}]})");
+    setup.ask("Help");
+    setup.store.removeWorkout(1);
+    CHECK(setup.coach.accept(1, 0) > 1);
+    CHECK(setup.coach.accepted(1, 0)->added);
+}
+
 TEST_CASE("a workout number the log does not have becomes a new workout") {
     Setup setup;
     setup.signIn();
@@ -200,4 +263,14 @@ TEST_CASE("the log says whether it holds a whole week") {
     CHECK(Coach::context(setup.store, "2026-12-28").contains("last 7 days (logging began 2026-12-23, the week is not whole yet): "));
     setup.store.save("2026-12-22", 1, 1, {82'500, 8});
     CHECK(Coach::context(setup.store, "2026-12-28").contains("last 7 days (the whole week is logged): "));
+}
+
+TEST_CASE("the log tells warm-ups, drop sets and holds apart") {
+    QTemporaryDir dir;
+    GymStore store(dir.filePath("gym.db"));
+    store.save("2026-12-28", 1, 1, {.grams = 40'000, .reps = 10, .kind = SetKind::WarmUp});
+    store.save("2026-12-28", 1, 2, {.grams = 80'000, .reps = 8});
+    store.save("2026-12-28", 1, 3, {.grams = 60'000, .reps = 9, .kind = SetKind::Drop});
+    store.save("2026-12-28", 1, 4, {.seconds = 75});
+    CHECK(Coach::context(store, "2026-12-28").contains("40x10 warm-up, 80x8, 60x9 drop, 75 s"));
 }

@@ -74,6 +74,7 @@ std::span<const LibraryExercise> exerciseLibrary() {
         {"Face Pull", BodyPart::Shoulders, Cable, {RearDelts}, {UpperBack, Traps}},
         {"Upright Row", BodyPart::Shoulders, Barbell, {SideDelts, Traps}, {Biceps}},
         {"Cable Upright Row", BodyPart::Shoulders, Cable, {SideDelts, Traps}, {Biceps}},
+        {"Handstand Hold", BodyPart::Shoulders, Bodyweight, {FrontDelts}, {SideDelts, Triceps, Traps}},
         {"Barbell Curl", BodyPart::Arms, Barbell, {Biceps}, {Forearms}},
         {"EZ Bar Curl", BodyPart::Arms, Barbell, {Biceps}, {Forearms}},
         {"Dumbbell Curl", BodyPart::Arms, Dumbbell, {Biceps}, {Forearms}},
@@ -137,6 +138,7 @@ std::span<const LibraryExercise> exerciseLibrary() {
         {"Leg Press Calf Raise", BodyPart::Legs, Machine, {Calves}, {}},
         {"Dumbbell Calf Raise", BodyPart::Legs, Dumbbell, {Calves}, {}},
         {"Bodyweight Squat", BodyPart::Legs, Bodyweight, {Quads, Glutes}, {Hamstrings}},
+        {"Wall Sit", BodyPart::Legs, Bodyweight, {Quads}, {Glutes, Adductors}},
         {"Kettlebell Swing", BodyPart::Legs, Other, {Glutes, Hamstrings}, {LowerBack, FrontDelts}},
         {"Cable Crunch", BodyPart::Core, Cable, {Abs}, {Obliques}},
         {"Crunch", BodyPart::Core, Bodyweight, {Abs}, {}},
@@ -147,9 +149,13 @@ std::span<const LibraryExercise> exerciseLibrary() {
         {"Hanging Knee Raise", BodyPart::Core, Bodyweight, {Abs}, {Obliques}},
         {"Lying Leg Raise", BodyPart::Core, Bodyweight, {Abs}, {}},
         {"Captain's Chair Leg Raise", BodyPart::Core, Bodyweight, {Abs}, {Obliques}},
-        {"Ab Wheel Rollout", BodyPart::Core, Other, {Abs}, {Lats, Obliques}},
+        {"Ab Wheel Rollout", BodyPart::Core, Bodyweight, {Abs}, {Lats, Obliques}},
         {"Plank", BodyPart::Core, Bodyweight, {Abs}, {Obliques}},
         {"Side Plank", BodyPart::Core, Bodyweight, {Obliques}, {Abs}},
+        {"Hollow Hold", BodyPart::Core, Bodyweight, {Abs}, {Obliques, Quads}},
+        {"L Sit", BodyPart::Core, Bodyweight, {Abs}, {Quads, Triceps}},
+        {"Reverse Plank", BodyPart::Core, Bodyweight, {Glutes, LowerBack}, {Hamstrings, Abs}},
+        {"Copenhagen Plank", BodyPart::Core, Bodyweight, {Adductors, Obliques}, {Abs}},
         {"Russian Twist", BodyPart::Core, Bodyweight, {Obliques}, {Abs}},
         {"Cable Woodchop", BodyPart::Core, Cable, {Obliques}, {Abs}},
         {"Pallof Press", BodyPart::Core, Cable, {Obliques, Abs}, {}},
@@ -158,6 +164,7 @@ std::span<const LibraryExercise> exerciseLibrary() {
         {"Mountain Climber", BodyPart::Core, Bodyweight, {Abs}, {Obliques, Quads}},
         {"Dumbbell Side Bend", BodyPart::Core, Dumbbell, {Obliques}, {}},
         {"Bird Dog", BodyPart::Core, Bodyweight, {LowerBack, Abs}, {Glutes}},
+        {"Superman Hold", BodyPart::Core, Bodyweight, {LowerBack}, {Glutes, Hamstrings}},
     };
     return all;
 }
@@ -223,7 +230,15 @@ std::vector<std::int64_t> platesPerSide(std::int64_t grams) {
 }
 
 ExerciseKind kindOf(const LibraryExercise& exercise) {
+    static constexpr std::array<std::string_view, 10> held{
+        "Handstand Hold", "Dead Hang", "Wall Sit", "Plank", "Side Plank", "Hollow Hold", "L Sit", "Reverse Plank",
+        "Copenhagen Plank", "Superman Hold"};
+    if (std::ranges::find(held, exercise.name) != held.end()) return ExerciseKind::Timed;
     return exercise.equipment == Equipment::Bodyweight ? ExerciseKind::Bodyweight : ExerciseKind::Weighted;
+}
+
+bool weightHelps(const LibraryExercise& exercise) {
+    return exercise.name == "Assisted Pull Up Machine" || exercise.name == "Assisted Dip Machine";
 }
 
 }  // namespace hermes

@@ -13,13 +13,25 @@ namespace hermes::gym {
 
 namespace {
 constexpr char LOOK[] = "figure_flat";
+
+QColor mixed(const QColor& one, const QColor& other, double part) {
+    const auto of = [part](int a, int b) { return static_cast<int>(std::lround(a * part + b * (1 - part))); };
+    return {of(one.red(), other.red()), of(one.green(), other.green()), of(one.blue(), other.blue())};
+}
 }
 
+QColor levelTop() { return mixed(ui::colors::Bar, ui::colors::Tile, 0.63); }
+QColor levelFoot() { return mixed(ui::colors::Tile, ui::colors::Ground, 0.74); }
+
 const QImage& stageLight() {
-    static const QImage light = [] {
+    static QImage light;
+    static QColor painted;
+    if (painted == ui::colors::Ground) return light;
+    painted = ui::colors::Ground;
+    light = [] {
         constexpr int WIDE = 390;
         constexpr int HIGH = 520;
-        const QColor middle(0x2B, 0x30, 0x33);
+        const QColor middle = ui::colors::light() ? ui::colors::Panel : mixed(ui::colors::Bar, ui::colors::Ground, 0.67);
         const QColor edge = ui::colors::Ground;
         QImage image(WIDE, HIGH, QImage::Format_RGB32);
         std::minstd_rand random(1);

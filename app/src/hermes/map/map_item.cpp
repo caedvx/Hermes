@@ -29,6 +29,25 @@ using TextureNode = QMapLibre::TextureNodeMetal;
 using TextureNode = QMapLibre::TextureNodeOpenGL;
 #endif
 
+/// Holds the map's picture and takes the renderer with it. The scene drops its nodes on the render thread, when the app
+/// is put away too; the item may outlive them and has no graphics context to free it in.
+class MapNode : public QSGNode {
+public:
+    MapNode(std::shared_ptr<QMapLibre::Map> map, const QSize& size, double ratio)
+        : map_(std::move(map)), picture(new TextureNode(map_, size, ratio)) {
+        appendChildNode(picture);
+        // A renderer made anew knows nothing of the map until it is told.
+        QMetaObject::invokeMethod(map_.get(), [at = map_.get()] { at->triggerRepaint(); }, Qt::QueuedConnection);
+    }
+    ~MapNode() override { map_->destroyRenderer(); }
+
+private:
+    std::shared_ptr<QMapLibre::Map> map_;
+
+public:
+    TextureNode* picture;
+};
+
 constexpr int MIN_SIDE = 64;
 constexpr unsigned CACHE_BYTES = 100u << 20;
 
@@ -223,12 +242,12 @@ QSGNode* MapItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         delete old;
         return nullptr;
     }
-    auto* node = static_cast<TextureNode*>(old);
+    auto* node = static_cast<MapNode*>(old);
     const QSize wanted = size().toSize().expandedTo({MIN_SIDE, MIN_SIDE});
     const double ratio = std::min(2.0, window()->effectiveDevicePixelRatio());
-    if (!node) node = new TextureNode(d_->map, wanted, ratio);
-    node->resize(wanted, ratio, window());
-    node->render(window());
+    if (!node) node = new MapNode(d_->map, wanted, ratio);
+    node->picture->resize(wanted, ratio, window());
+    node->picture->render(window());
     return node;
 }
 

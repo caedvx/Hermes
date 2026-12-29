@@ -33,6 +33,7 @@ QString Button::label() const { return label_->text(); }
 void Button::restyle() {
     if (kind_ == Kind::Plain) return ground_->setColor(pressed() ? colors::white(0.08) : QColor(Qt::transparent));
     if (kind_ == Kind::Neutral) return ground_->setColor(pressed() ? colors::Raised.lighter(130) : colors::Raised);
+    if (colors::light()) return ground_->setGradient(pressed() ? colors::Ink2 : colors::Ink.lighter(150), colors::Ink);
     const int dim = pressed() ? 118 : 100;
     ground_->setGradient(QColor(0xFB, 0xFB, 0xFB).darker(dim), QColor(0xE4, 0xE6, 0xE6).darker(dim));
 }

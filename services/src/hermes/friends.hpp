@@ -102,7 +102,8 @@ enum class ShareState { Private, Waiting, Shared };
 class Friends : public QObject {
     Q_OBJECT
 public:
-    Friends(Account& account, FixStore& runs, GymStore& gym, const QString& path);
+    /// What could not be sent is tried again after `firstWaitMs`, then after twice that, and so on up to ten minutes.
+    Friends(Account& account, FixStore& runs, GymStore& gym, const QString& path, int firstWaitMs = 2000);
     ~Friends() override;
 
     bool signedIn() const;
@@ -135,6 +136,8 @@ public:
     void shareRun(std::int64_t recording);
     void shareDay(const QString& day);
     void unshare(const QString& uid);
+    /// Sends changed sessions of mine again and takes back those deleted on this phone. Cheap when nothing changed.
+    void catchUp();
     /// Shares every session as it ends.
     bool shareAll() const;
     void setShareAll(bool on);

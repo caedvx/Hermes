@@ -26,6 +26,8 @@ public:
         int written;
         /// What a written number is divided by.
         double unit = 1;
+        /// Seconds, written as "1:30".
+        bool time = false;
     };
     Ruler(const Scale& scale, QQuickItem* parent);
     /// Marked as last time's.

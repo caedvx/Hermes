@@ -9,6 +9,12 @@ namespace hermes {
 class Friends;
 }
 
+namespace hermes::ui {
+class Button;
+class RoundedRect;
+class Text;
+}  // namespace hermes::ui
+
 namespace hermes::gym {
 
 /// The line at the foot of a finished session that shares it with friends or takes it back, and says which it is.
@@ -23,8 +29,23 @@ public:
 signals:
     void openFriends();
 
+protected:
+    void geometryChange(const QRectF& next, const QRectF& previous) override;
+
 private:
+    enum class State { Alone, Private, Waiting, Shared };
+    State state() const;
+    void refresh();
+    void place();
+    void act();
+
     Friends& friends_;
+    QString uid_;
+    std::function<void()> share_;
+    ui::RoundedRect* line_;
+    ui::Text* text_;
+    ui::Button* key_ = nullptr;
+    State shown_ = State::Alone;
 };
 
 }  // namespace hermes::gym

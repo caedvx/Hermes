@@ -48,6 +48,8 @@ public:
     /// Out of every list; restore() brings it back.
     void remove(std::int64_t recording);
     void restore(std::int64_t recording);
+    /// Whether the user removed it here; false for one this phone never had.
+    bool removed(const QString& uid) const;
     /// Stores a finished recording in one go. `like` gives everything but the id; without a uid it gets one.
     std::int64_t add(const Recording& like, const std::vector<Fix>& fixes, const std::vector<Pause>& pauses = {});
 
@@ -59,7 +61,13 @@ public:
     void addFrom(const QString& path);
 
 private:
+    void migrate();
+    void keep(std::int64_t recording, const TrackReport& total);
+    std::int64_t totalChanges() const;
+
     QString connection_;
+    /// Rows written that change no recording: kept totals and copies.
+    mutable std::int64_t aside_ = 0;
 };
 
 }  // namespace hermes

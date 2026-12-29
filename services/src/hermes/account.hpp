@@ -45,7 +45,9 @@ public:
     void removeAccount();
 
     /// One request, signed in when there is a session. A session the server no longer knows signs out here too.
-    void request(const QByteArray& method, const QString& path, const QJsonObject& body, QObject* asker, Done done);
+    /// The path may end in a query.
+    void request(const QByteArray& method, const QString& path, const QJsonObject& body, QObject* asker, Done done,
+                 int timeoutMs = 90'000);
 
 signals:
     void changed();

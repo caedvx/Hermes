@@ -16,11 +16,23 @@ Recorder::Recorder(FixStore& store, LocationSource& source) : store_(store), sou
 void Recorder::load(std::int64_t recording) {
     fixes_ = store_.fixes(recording);
     pauses_ = store_.pauses(recording);
+    if (const auto kept = store_.recording(recording)) {
+        sport_ = kept->sport;
+        autoPause_ = kept->autoPause;
+    }
     work();
+}
+
+void Recorder::prepare(Sport sport, bool autoPause) {
+    nextSport_ = sport;
+    nextAutoPause_ = autoPause;
+    if (!recording_) sport_ = sport, autoPause_ = autoPause;
 }
 
 void Recorder::start() {
     if (!recording_) {
+        sport_ = nextSport_;
+        autoPause_ = nextAutoPause_;
         fixes_.clear();
         pauses_.clear();
         work();
@@ -71,7 +83,7 @@ bool Recorder::interrupted() const { return !recording_ && store_.unfinished().h
 
 void Recorder::sourceChanged(LocationState state) {
     if (state == LocationState::Recording && !recording_)
-        recording_ = store_.begin(QDateTime::currentMSecsSinceEpoch());
+        recording_ = store_.begin(QDateTime::currentMSecsSinceEpoch(), sport_, autoPause_);
     emit changed();
 }
 

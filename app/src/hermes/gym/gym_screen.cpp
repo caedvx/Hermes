@@ -8,7 +8,10 @@
 #include "hermes/gym/home_page.hpp"
 #include "hermes/gym/list_pages.hpp"
 #include "hermes/gym/settings_page.hpp"
+#include "hermes/gym/share_row.hpp"
+#include "hermes/gym/stage.hpp"
 #include "hermes/gym/summary_page.hpp"
+#include "hermes/gym/units.hpp"
 #include "hermes/gym/workout_page.hpp"
 #include "hermes/gym/parts.hpp"
 #include "hermes/rest_timer.hpp"
@@ -17,8 +20,12 @@
 #include "hermes/ui/controls/text_field.hpp"
 #include "hermes/ui/theme/theme.hpp"
 
+#include <QCryptographicHash>
+#include <QtEndian>
+
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 
 namespace hermes::gym {
 
@@ -27,6 +34,24 @@ using namespace ui;
 namespace {
 constexpr double BAR = 80;
 constexpr double SLIDE = 26;
+constexpr char ENDED[] = "ended_session";
+
+/// The same number for the same sets; 0 without any.
+std::int64_t fingerprint(const GymStore& store, const QString& day) {
+    for (const GymDay& each : store.history(7)) {
+        if (each.day != day) continue;
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        const auto add = [&](const QString& text) { hash.addData(text.toUtf8() + '\n'); };
+        add(day);
+        for (const GymDay::Entry& entry : each.entries) {
+            add(entry.name);
+            for (const GymSet& set : entry.sets)
+                add(QStringLiteral("%1 %2 %3 %4").arg(set.grams.value_or(-1)).arg(set.reps.value_or(-1)).arg(set.seconds.value_or(-1)).arg(static_cast<int>(set.kind)));
+        }
+        return qFromBigEndian<qint64>(hash.result().constData());
+    }
+    return 0;
+}
 }  // namespace
 
 class RestBar : public QQuickItem {
@@ -40,7 +65,7 @@ public:
           less_(new Button(QStringLiteral("−15"), Button::Kind::Plain, this)),
           more_(new Button(QStringLiteral("+15"), Button::Kind::Plain, this)),
           skip_(new Button(QStringLiteral("Skip"), Button::Kind::Neutral, this)) {
-        ground_->setColor(QColor(0x1A, 0x1D, 0x1F));
+        ground_->setColor(levelFoot());
         ground_->setRadius(16);
         ground_->setBorder(colors::Edge, 1);
         connect(less_, &Pressable::clicked, this, [this] { rest_.adjust(-RestTimer::STEP); });
@@ -103,6 +128,7 @@ GymScreen::GymScreen(GymStore& store, RestTimer& rest, Account& account, Coach& 
         // Premium opens help for whoever was signing in for it, and closes it when it ends.
         if (has ? qobject_cast<AccountPage*>(page_) != nullptr : qobject_cast<CoachPage*>(page_) != nullptr) showHelp(helpFrom_);
     });
+    readUnit(store_);
     showHome();
 }
 
@@ -113,6 +139,8 @@ std::optional<GymWorkout> GymScreen::find(std::int64_t workout) const {
 }
 
 void GymScreen::show(Page* page, int depth) {
+    if (const auto* help = qobject_cast<CoachPage*>(page_)) left_ = {coach_.turns().size(), help->place(), help->field()->text()};
+    if (fromHelp_) ++depth;
     if (page_) {
         page_->disconnect(this);
         // Numbers still being typed are stored as the field loses focus.
@@ -129,6 +157,7 @@ void GymScreen::show(Page* page, int depth) {
 }
 
 void GymScreen::showHome() {
+    fromHelp_ = false;
     auto* page = new HomePage(store_, day_, chosen_, this);
     connect(page, &HomePage::chose, this, [this](qint64 id) { chosen_ = id; });
     connect(page, &HomePage::openWorkout, this, [this](qint64 id) { showWorkout(id); });
@@ -150,6 +179,9 @@ void GymScreen::showSettings() {
     page->setNotice(notice_);
     connect(page, &SettingsPage::backUp, this, &GymScreen::backUp);
     connect(page, &SettingsPage::restore, this, &GymScreen::restore);
+    connect(page, &SettingsPage::importRuns, this, &GymScreen::importRuns);
+    connect(page, &SettingsPage::exportAll, this, &GymScreen::exportAll);
+    if (sharing_.shareAll) page->setSharing(sharing_);
     connect(page, &SettingsPage::openAccount, this, [this] {
         helpFrom_ = 0;
         showAccount();
@@ -163,20 +195,41 @@ void GymScreen::setNotice(const QString& text) {
     if (auto* page = qobject_cast<SettingsPage*>(page_)) page->setNotice(text);
 }
 
-void GymScreen::showSummary(std::int64_t id) {
+void GymScreen::showSummary(std::int64_t id) { showSummary(id, {}); }
+
+void GymScreen::showSummary(std::int64_t id, const std::pair<std::int64_t, QString>& best) {
     const auto workout = find(id);
     if (!workout) return showHome();
-    auto* page = new SummaryPage(store_, day_, QStringLiteral("%1 done").arg(workout->name), store_.exercises(id), QString(), this);
-    connect(page, &Page::back, this, [this] { showHome(); });
+    auto* page = new SummaryPage(store_, day_, QStringLiteral("%1 done").arg(workout->name), store_.exercises(id), QString(), this, best);
+    if (shareRow_ && fingerprint(store_, day_)) page->setShareRow(shareRow_(day_, page), ShareRow::HIGH);
+    connect(page, &Page::back, this, [this, day = day_] {
+        showHome();
+        endSession(day);
+    });
     show(page, 3);
 }
 
+void GymScreen::endSession(const QString& day) {
+    const std::int64_t now = fingerprint(store_, day);
+    if (now == 0 || now == store_.setting(ENDED, 0)) return;
+    store_.set(ENDED, now);
+    emit sessionEnded(day);
+}
+
 void GymScreen::showCoach() {
+    fromHelp_ = false;
     auto* page = new CoachPage(coach_, store_, day_, this);
     connect(page, &Page::back, this, &GymScreen::leaveHelp);
     connect(page, &Page::action, this, [this] { showAccount(); });
-    connect(page, &CoachPage::openWorkout, this, [this](qint64 id) { showWorkout(id); });
+    connect(page, &CoachPage::openWorkout, this, [this](qint64 id) {
+        chosen_ = id;
+        fromHelp_ = true;
+        showWorkout(id);
+    });
+    page->field()->setText(left_.typed);
     show(page, 1);
+    // An answer that came meanwhile is what they want to see.
+    page->setPlace(left_.turns == coach_.turns().size() ? left_.place : std::numeric_limits<double>::max());
 }
 
 void GymScreen::showHelp(std::int64_t from) {
@@ -190,6 +243,7 @@ void GymScreen::leaveHelp() {
 }
 
 void GymScreen::showAccount() {
+    fromHelp_ = false;
     account_.refresh();
     auto* page = new AccountPage(account_, this);
     connect(page, &Page::back, this, &GymScreen::leaveHelp);
@@ -199,9 +253,12 @@ void GymScreen::showAccount() {
 void GymScreen::showWorkout(std::int64_t id) {
     const auto workout = find(id);
     if (!workout) return showHome();
+    // Another workout than the one help opened: whoever shows it starts afresh.
+    if (chosen_ != id) fromHelp_ = false;
     chosen_ = id;
     auto* page = new WorkoutPage(store_, day_, *workout, account_.premium(), this);
-    connect(page, &Page::back, this, [this] { showHome(); });
+    if (fromHelp_) page->setFrom(QStringLiteral("AI help"));
+    connect(page, &Page::back, this, [this] { fromHelp_ ? showCoach() : showHome(); });
     connect(page, &Page::action, this, [this, id] { showEdit(id); });
     connect(page, &WorkoutPage::ask, this, [this, id] { showHelp(id); });
     connect(page, &WorkoutPage::finished, this, [this, id] {
@@ -218,12 +275,16 @@ void GymScreen::showExercise(std::int64_t id, std::int64_t exercise) {
     if (!workout) return showHome();
     if (rest_.over()) rest_.stop();
     chosen_ = id;
+    const auto* before = qobject_cast<ExercisePage*>(page_);
+    const QString news = before && rest_.running() ? before->news() : QString();
     auto* page = new ExercisePage(store_, rest_, day_, *workout, exercise, this);
+    page->setNews(news);
     connect(page, &Page::back, this, [this, id] { showWorkout(id); });
     connect(page, &ExercisePage::openExercise, this, [this, id](qint64 other) { showExercise(id, other); });
-    connect(page, &ExercisePage::workoutDone, this, [this, id] {
+    connect(page, &ExercisePage::workoutDone, this, [this, id, exercise, page] {
+        const QString best = page->news();
         rest_.stop();
-        showSummary(id);
+        showSummary(id, {exercise, best});
     });
     show(page, 2);
 }
@@ -233,9 +294,19 @@ void GymScreen::showEdit(std::int64_t id) {
     if (!workout) return showHome();
     auto* page = new EditPage(store_, *workout, this);
     connect(page, &Page::back, this, [this, id] { showWorkout(id); });
+    connect(page, &EditPage::openOwn, this, [this, id](qint64 exercise) { showOwn(id, exercise); });
     connect(page, &EditPage::removed, this, [this] { showHome(); });
     connect(page, &EditPage::addExercises, this, [this, id] { showLibrary(id, true); });
     show(page, 2);
+}
+
+void GymScreen::showOwn(std::int64_t id, std::int64_t exercise) {
+    const auto workout = find(id);
+    if (!workout) return showHome();
+    auto* page = new OwnPage(store_, workout->name, exercise, this);
+    connect(page, &Page::back, this, [this, id] { showEdit(id); });
+    connect(page, &OwnPage::added, this, [this, id] { showEdit(id); });
+    show(page, 3);
 }
 
 void GymScreen::showLibrary(std::int64_t id, bool fromEdit) {
@@ -272,6 +343,18 @@ void GymScreen::setTyping(bool typing) {
 void GymScreen::geometryChange(const QRectF& next, const QRectF& previous) {
     QQuickItem::geometryChange(next, previous);
     place();
+}
+
+void GymScreen::itemChange(ItemChange change, const ItemChangeData& data) {
+    QQuickItem::itemChange(change, data);
+    if (change != ItemVisibleHasChanged || !page_) return;
+    if (!data.boolValue) seen_ = store_.changes();
+    // The history may have corrected today's sets meanwhile.
+    else if (seen_ != 0 && std::exchange(seen_, 0) != store_.changes()) {
+        if (const auto* exercise = qobject_cast<ExercisePage*>(page_)) showExercise(chosen_, exercise->exercise());
+        else if (qobject_cast<WorkoutPage*>(page_)) showWorkout(chosen_);
+        else if (qobject_cast<HomePage*>(page_)) showHome();
+    }
 }
 
 void GymScreen::place() {

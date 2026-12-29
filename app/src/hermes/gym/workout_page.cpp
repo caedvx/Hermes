@@ -71,16 +71,18 @@ WorkoutPage::WorkoutPage(GymStore& store, const QString& day, const GymWorkout& 
     title_ = new Text(workout.name, type::text(29, QFont::Bold), colors::Ink, in);
     int done = 0;
     int planned = 0;
+    bool begun = false;
     std::int64_t open = 0;
     const std::vector<GymExercise> exercises = store.exercises(workout.id);
     for (const GymExercise& each : exercises) {
         const GymSets now = store.sets(day, each.id);
-        const int finished = static_cast<int>(now.size());
-        const int count = std::max(each.sets, now.empty() ? 0 : now.rbegin()->first);
+        const int finished = static_cast<int>(working(now).size());
+        const int count = std::max(each.sets, finished);
         done += finished;
         planned += count;
         if (!open && finished < count) open = each.id;
         const QString sets = count == 1 ? QStringLiteral("1 set") : QStringLiteral("%1 sets").arg(count);
+        begun = begun || !now.empty();
         const QString last = setsText(store.lastBefore(day, each.id));
         const QString state = finished >= count ? setsText(now)
                               : finished        ? QStringLiteral("%1 of %2 done").arg(finished).arg(sets)
@@ -99,9 +101,9 @@ WorkoutPage::WorkoutPage(GymStore& store, const QString& day, const GymWorkout& 
         row->setHairline(index + 1 < exercises.size());
     }
     const QString last = store.lastDay(workout.id);
-    detail_ = new Text(done                ? QStringLiteral("%1 of %2 sets, %3")
-                                                 .arg(done).arg(planned)
-                                                 .arg(sessionText(store.startedMs(day), QDateTime::currentMSecsSinceEpoch()).toLower())
+    const QString since = sessionText(store.startedMs(day), QDateTime::currentMSecsSinceEpoch()).toLower();
+    const QString far = QStringLiteral("%1 of %2 sets").arg(done).arg(planned);
+    detail_ = new Text(begun               ? (since.isEmpty() ? far : QStringLiteral("%1, %2").arg(far, since))
                        : exercises.empty() ? QStringLiteral("No exercises yet")
                        : last.isEmpty()    ? QStringLiteral("%1 sets").arg(planned)
                                            : QStringLiteral("%1 sets, last done %2").arg(planned).arg(inSentence(dayText(last, day))),
@@ -116,10 +118,10 @@ WorkoutPage::WorkoutPage(GymStore& store, const QString& day, const GymWorkout& 
 
     start_ = new Button(exercises.empty() ? QStringLiteral("Add exercises")
                         : !open           ? QStringLiteral("See how it went")
-                        : done            ? QStringLiteral("Resume")
+                        : begun           ? QStringLiteral("Resume")
                                           : QStringLiteral("Start"),
                         Button::Kind::Primary, this);
-    if (done && open) {
+    if (begun && open) {
         finish_ = new Button(QStringLiteral("Finish"), Button::Kind::Neutral, this);
         connect(finish_, &Pressable::clicked, this, &WorkoutPage::finished);
     }

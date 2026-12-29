@@ -16,6 +16,7 @@ namespace hermes::gym {
 class Chip;
 class Paragraph;
 class Row;
+class Segments;
 
 /// The same workout to rename and cut, with the sets of every exercise.
 class EditPage : public Page {
@@ -26,6 +27,8 @@ public:
 
 signals:
     void addExercises();
+    /// An exercise of the user's own was tapped.
+    void openOwn(qint64 exercise);
     void removed();
 
 protected:
@@ -36,6 +39,8 @@ private:
         Paragraph* name;
         ui::Text* sets;
         std::vector<QQuickItem*> keys;
+        /// Over the name of an exercise of the user's own.
+        Row* own = nullptr;
     };
     void rebuild();
 
@@ -78,20 +83,30 @@ private:
     std::vector<Item> items_;
 };
 
-/// The muscles an exercise of the user's own trains.
+/// What an exercise of the user's own counts and which muscles it trains.
 class OwnPage : public Page {
     Q_OBJECT
 public:
+    /// One to be made and added to the workout.
     OwnPage(GymStore& store, const GymWorkout& workout, const QString& name, QQuickItem* parent);
+    /// One there is already.
+    OwnPage(GymStore& store, const QString& from, std::int64_t exercise, QQuickItem* parent);
 
 signals:
+    /// Stored.
     void added();
 
 protected:
     double lay(double width) override;
 
 private:
-    ui::Text* title_;
+    void build(const QString& name, ExerciseKind kind, const std::vector<Muscle>& main, const QString& button);
+    void store(std::int64_t exercise);
+
+    GymStore& store_;
+    Paragraph* title_;
+    ui::Text* counts_;
+    Segments* kind_;
     ui::Text* hint_;
     std::vector<Chip*> muscles_;
     ui::Button* add_;

@@ -6,6 +6,7 @@
 #include <QDeadlineTimer>
 #include <QCoreApplication>
 #include <QTemporaryDir>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 using namespace hermes;
@@ -133,4 +134,79 @@ TEST_CASE("finishing keeps a run and drops one that never moved") {
     const auto id = second.finish();
     REQUIRE(id.has_value());
     CHECK(store.finished().front().id == *id);
+}
+
+namespace {
+/// Runs for 20 s, stands for 30 s, runs for 20 s.
+std::vector<Fix> withAStop() {
+    std::vector<Fix> track;
+    for (int i = 0, meters = 0; i < 70; ++i) {
+        const bool still = i >= 20 && i < 50;
+        if (!still) meters += 3;
+        track.push_back({.timeMs = i * 1000, .lat = meters / 111'195.08, .accuracy = 5, .speed = still ? 0 : 3});
+    }
+    return track;
+}
+}  // namespace
+
+TEST_CASE("sport and automatic pause belong to the recording") {
+    QTemporaryDir dir;
+    FixStore store(dir.filePath("proof.db"));
+    ReplaySource source(withAStop(), 200);
+    Recorder recorder(store, source);
+    CHECK_FALSE(recorder.standing());
+    recorder.prepare(Sport::Hike, true);
+    CHECK(recorder.sport() == Sport::Hike);
+    recorder.start();
+    waitForFixes(recorder, 45);
+    CHECK(recorder.standing());
+    CHECK(recorder.report().movingMs < 25'000);
+    waitForFixes(recorder, 70);
+    CHECK_FALSE(recorder.standing());
+    CHECK(recorder.report().movingMs == Catch::Approx(40'000).margin(2000));
+    // Meant for the next one.
+    recorder.prepare(Sport::Ride, false);
+    CHECK(recorder.sport() == Sport::Hike);
+    const auto first = recorder.finish();
+    REQUIRE(first);
+    CHECK(store.recording(*first)->sport == Sport::Hike);
+    CHECK(store.recording(*first)->autoPause);
+    CHECK(store.summary(*first).movingMs == recorder.report().movingMs);
+
+    recorder.start();
+    CHECK(recorder.sport() == Sport::Ride);
+    CHECK(store.recording(*store.unfinished())->sport == Sport::Ride);
+    CHECK_FALSE(store.recording(*store.unfinished())->autoPause);
+}
+
+TEST_CASE("without automatic pause a stop is measured") {
+    QTemporaryDir dir;
+    FixStore store(dir.filePath("proof.db"));
+    ReplaySource source(withAStop(), 200);
+    Recorder recorder(store, source);
+    recorder.prepare(Sport::Run, false);
+    recorder.start();
+    waitForFixes(recorder, 70);
+    CHECK_FALSE(recorder.standing());
+    CHECK(recorder.report().movingMs == 69'000);
+}
+
+TEST_CASE("a recording cut off goes on with its own sport and setting") {
+    QTemporaryDir dir;
+    FixStore store(dir.filePath("proof.db"));
+    const std::int64_t id = store.begin(0, Sport::Ride, true);
+    const std::vector<Fix> track = withAStop();
+    for (int i = 0; i < 40; ++i) store.append(id, track[static_cast<std::size_t>(i)]);
+    ReplaySource source({track.begin() + 40, track.end()}, 200);
+    Recorder recorder(store, source);
+    CHECK(recorder.sport() == Sport::Ride);
+    CHECK_FALSE(recorder.standing());
+    recorder.prepare(Sport::Walk, false);
+    recorder.resume();
+    CHECK(recorder.sport() == Sport::Ride);
+    CHECK(recorder.standing());
+    waitForFixes(recorder, 70);
+    CHECK_FALSE(recorder.standing());
+    CHECK(recorder.finish() == id);
+    CHECK(store.recording(id)->sport == Sport::Ride);
 }

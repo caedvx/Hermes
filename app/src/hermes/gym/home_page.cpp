@@ -47,10 +47,6 @@ constexpr std::array BACK{Place{Muscle::Traps, {132, 184}, true, 0},      Place{
                           Place{Muscle::Hamstrings, {117, 512}, true, 2}, Place{Muscle::RearDelts, {260, 172}, false, 0},
                           Place{Muscle::Triceps, {278, 240}, false, 1},   Place{Muscle::Glutes, {200, 401}, false, 2}};
 
-int setsLeft(const GymStore& store, const QString& day, const GymExercise& exercise) {
-    return exercise.sets - static_cast<int>(store.sets(day, exercise.id).size());
-}
-
 }  // namespace
 
 std::int64_t nextWorkout(const GymStore& store, const QString& day) {
@@ -77,7 +73,7 @@ std::int64_t nextWorkout(const GymStore& store, const QString& day) {
 std::set<Muscle> targets(const GymStore& store, const QString& day, std::int64_t workout) {
     std::set<Muscle> all;
     for (const GymExercise& each : store.exercises(workout))
-        if (setsLeft(store, day, each) > 0)
+        if (setsLeft(each, store.sets(day, each.id)) > 0)
             for (const Muscle muscle : store.muscles(each.id)) all.insert(muscle);
     return all;
 }
@@ -164,10 +160,10 @@ void HomePage::choose(int index) {
                 (seenFromBehind(muscle) ? behind : before) += each.sets;
             }
             begun = begun || !store_.sets(day_, each.id).empty();
-            if (!left && setsLeft(store_, day_, each) > 0) {
+            if (!left && setsLeft(each, store_.sets(day_, each.id)) > 0) {
                 left = true;
                 under_ = each.name;
-                set = QStringLiteral("Set %1 of %2").arg(each.sets - setsLeft(store_, day_, each) + 1).arg(each.sets);
+                set = QStringLiteral("Set %1 of %2").arg(each.sets - setsLeft(each, store_.sets(day_, each.id)) + 1).arg(each.sets);
             }
         }
         const QString last = store_.lastDay(workout.id);
@@ -200,7 +196,7 @@ void HomePage::start() {
     const std::int64_t workout = workouts_[static_cast<std::size_t>(index_)].id;
     if (exercises_.empty()) return emit addExercises(workout);
     for (const GymExercise& each : exercises_)
-        if (setsLeft(store_, day_, each) > 0) return emit openExercise(workout, each.id);
+        if (setsLeft(each, store_.sets(day_, each.id)) > 0) return emit openExercise(workout, each.id);
     emit openSummary(workout);
 }
 

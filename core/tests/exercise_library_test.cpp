@@ -41,3 +41,25 @@ TEST_CASE("plates make the weight on one side of a 20 kg bar") {
     CHECK(platesPerSide(15'000).empty());
     CHECK(platesPerSide(81'000).empty());
 }
+
+TEST_CASE("holds are timed, exercises without a weight are repeated, the rest have a weight") {
+    std::set<std::string_view> timed;
+    for (const LibraryExercise& each : exerciseLibrary()) {
+        INFO(each.name);
+        if (kindOf(each) == ExerciseKind::Timed) timed.insert(each.name);
+        else CHECK((kindOf(each) == ExerciseKind::Bodyweight) == (each.equipment == Equipment::Bodyweight));
+    }
+    CHECK(timed == std::set<std::string_view>{"Copenhagen Plank", "Dead Hang", "Handstand Hold", "Hollow Hold", "L Sit",
+                                              "Plank", "Reverse Plank", "Side Plank", "Superman Hold", "Wall Sit"});
+    CHECK(kindOf(*findExercise("ab wheel rollout")) == ExerciseKind::Bodyweight);
+    CHECK(kindOf(*findExercise("Pull Up")) == ExerciseKind::Bodyweight);
+    CHECK(kindOf(*findExercise("Assisted Pull Up Machine")) == ExerciseKind::Weighted);
+    CHECK(kindOf(*findExercise("Farmer's Walk")) == ExerciseKind::Weighted);
+}
+
+TEST_CASE("weight helps on the assisted machines only") {
+    std::set<std::string_view> helped;
+    for (const LibraryExercise& each : exerciseLibrary())
+        if (weightHelps(each)) helped.insert(each.name);
+    CHECK(helped == std::set<std::string_view>{"Assisted Dip Machine", "Assisted Pull Up Machine"});
+}

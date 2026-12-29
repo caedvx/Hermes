@@ -52,3 +52,12 @@ TEST_CASE("rest and its length survive the app being killed") {
     CHECK_FALSE(RestTimer(store, clock).running());
     CHECK(RestTimer(store, clock).seconds() == 90);
 }
+
+TEST_CASE("a restored rest length counts at once") {
+    QTemporaryDir dir;
+    hermes::GymStore store(dir.filePath("gym.db"));
+    hermes::RestTimer rest(store);
+    store.set("rest_seconds", 45);
+    rest.reload();
+    CHECK(rest.length() == 45);
+}

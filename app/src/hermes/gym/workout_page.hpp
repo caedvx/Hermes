@@ -18,6 +18,8 @@ class WorkoutPage : public Page {
     Q_OBJECT
 public:
     WorkoutPage(GymStore& store, const QString& day, const GymWorkout& workout, bool premium, QQuickItem* parent);
+    /// Names the page before it, when that is not the start.
+    void setFrom(const QString& name) { setBack(name); }
     /// The exercise at `index` follows a finger by that many pixels, then drops.
     void drag(std::size_t index, double pixels);
     void drop();

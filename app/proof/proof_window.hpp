@@ -32,6 +32,9 @@ public:
     /// The tabs step aside while this page shows and wants the whole window.
     void setImmersed(QQuickItem* page, bool on);
     void show(int tab);
+    int shown() const { return shown_; }
+    /// Drops every page and tab.
+    void clear();
 
 signals:
     /// After every layout, once the pages have their new size; in window coordinates.

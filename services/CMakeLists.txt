@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core CorePrivate Network Sql)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core CorePrivate Gui Network Sql)
 find_package(ZLIB REQUIRED)
 set(CMAKE_AUTOMOC ON)
 
@@ -20,6 +20,7 @@ elseif(IOS)
     "-framework UserNotifications" "-framework UniformTypeIdentifiers")
 else()
   target_sources(hermes_services PRIVATE src/hermes/desktop/phone.cpp)
+  target_link_libraries(hermes_services PRIVATE Qt6::Gui)
 endif()
 
 if(NOT HERMES_PHONE)

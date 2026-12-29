@@ -6,8 +6,10 @@
 #include "hermes/gym/format.hpp"
 #include "hermes/gym/stage.hpp"
 #include "hermes/map/map_item.hpp"
+#include "hermes/run/events.hpp"
 #include "hermes/run/format.hpp"
 #include "hermes/run/hold_button.hpp"
+#include "hermes/run/records.hpp"
 #include "hermes/run/run_page.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/theme/theme.hpp"
@@ -15,7 +17,6 @@
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QLocale>
-#include <QStyleHints>
 
 #include <algorithm>
 #include <cmath>
@@ -56,10 +57,11 @@ QString wordsFor(const Recorder& recorder) {
         case LocationState::Stopped: break;
     }
     if (!recorder.interrupted()) return {};
-    if (recorder.fixes().empty()) return QStringLiteral("A run was cut off");
+    const QString cut = QStringLiteral("A %1 was cut off").arg(sportWord(recorder.sport()));
+    if (recorder.fixes().empty()) return cut;
     const QDateTime at = QDateTime::fromMSecsSinceEpoch(recorder.fixes().back().timeMs);
-    return QStringLiteral("A run was cut off %1, %2")
-        .arg(gym::inSentence(gym::dayText(gymDay(at), gymDay(QDateTime::currentDateTime()))), at.toString(QStringLiteral("HH:mm")));
+    return QStringLiteral("%1 %2, %3")
+        .arg(cut, gym::inSentence(gym::dayText(gymDay(at), gymDay(QDateTime::currentDateTime()))), at.toString(QStringLiteral("HH:mm")));
 }
 
 }  // namespace
@@ -79,7 +81,7 @@ RunScreen::RunScreen(FixStore& store, Recorder& recorder, QQuickItem* parent)
       recorder_(recorder),
       glow_(new Picture(this)),
       figure_(new gym::Figure(this)),
-      empty_(new Text(QStringLiteral("In blue: what a run trains"), type::text(15), colors::Ink2, this)),
+      empty_(new Text(QString(), type::text(15), colors::Ink2, this)),
       map_(new map::MapItem(this)),
       credit_(new Text(QStringLiteral("© OpenStreetMap"), type::text(12), colors::Ink2, this)),
       badgeGround_(new RoundedRect(this)),
@@ -91,6 +93,7 @@ RunScreen::RunScreen(FixStore& store, Recorder& recorder, QQuickItem* parent)
       when_(new Text({}, type::text(15), colors::Ink2, panel_)),
       big_(new Text({}, type::text(112, QFont::Bold), colors::Ink, panel_)),
       unit_(new Text(QStringLiteral("km"), type::text(22, QFont::DemiBold), colors::Ink3, panel_)),
+      sports_(new gym::Segments(sportNames(), panel_)),
       primary_(new Button({}, Button::Kind::Primary, panel_)),
       second_(new Button(QStringLiteral("Try again"), Button::Kind::Neutral, panel_)),
       finish_(new HoldButton(QStringLiteral("Hold to finish"), panel_)) {
@@ -107,14 +110,13 @@ RunScreen::RunScreen(FixStore& store, Recorder& recorder, QQuickItem* parent)
     for (Fact& each : facts_)
         each = {new Text({}, type::text(27, QFont::Bold), colors::Ink, panel_), new Text({}, type::text(14), colors::Ink3, panel_)};
 
-    QStyleHints* hints = QGuiApplication::styleHints();
-    const auto dress = [this](Qt::ColorScheme scheme) {
-        const map::MapStyle style = map::styleFor(scheme);
-        map_->setStyle(style);
-        credit_->setColor(style == map::MapStyle::Night ? colors::Ink2 : QColor(0x3C, 0x43, 0x47));
-    };
-    dress(hints->colorScheme());
-    connect(hints, &QStyleHints::colorSchemeChanged, this, dress);
+    map_->setStyle(colors::light() ? map::MapStyle::Day : map::MapStyle::Night);
+    connect(sports_, &gym::Segments::chosen, this, [this](int index) { choose(static_cast<Sport>(index)); });
+    connect(&events(), &Events::changed, this, [this] {
+        if (recorder_.active()) return;
+        lookBack();
+        refresh();
+    });
     connect(map_, &map::MapItem::moved, this, [this] {
         following_ = false;
         place();
@@ -126,12 +128,14 @@ RunScreen::RunScreen(FixStore& store, Recorder& recorder, QQuickItem* parent)
         place();
     });
     connect(primary_, &Pressable::clicked, this, &RunScreen::press);
-    connect(second_, &Pressable::clicked, this, [this] { recorder_.start(); });
+    connect(second_, &Pressable::clicked, this, &RunScreen::begin);
     connect(finish_, &HoldButton::done, this, &RunScreen::finish);
     connect(&recorder_, &Recorder::changed, this, &RunScreen::refresh);
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &RunScreen::refresh);
     ticker_.setInterval(250);
     connect(&ticker_, &QTimer::timeout, this, &RunScreen::tick);
+    if (const auto done = store_.finished(); !done.empty()) sport_ = done.front().sport;
+    sports_->select(static_cast<int>(sport_));
     lookBack();
     refresh();
 }
@@ -158,10 +162,27 @@ void RunScreen::press() {
     if (refused()) return emit openSettings();
     if (recorder_.active()) return recorder_.paused() ? recorder_.unpause() : recorder_.pause();
     if (recorder_.interrupted()) return recorder_.resume();
+    begin();
+}
+
+void RunScreen::begin() {
+    if (!recorder_.active()) recorder_.prepare(sport_, autoPause_ && (sport_ == Sport::Run || sport_ == Sport::Ride));
     recorder_.start();
 }
 
+void RunScreen::choose(Sport sport) {
+    if (recorder_.active() || recorder_.interrupted()) return;
+    sport_ = sport;
+    sports_->select(static_cast<int>(sport));
+    lookBack();
+    refresh();
+}
+
+Sport RunScreen::shownSport() const { return recorder_.active() || recorder_.interrupted() ? recorder_.sport() : sport_; }
+
 void RunScreen::finish() {
+    sport_ = shownSport();
+    sports_->select(static_cast<int>(sport_));
     const auto kept = recorder_.finish();
     lookBack();
     refresh();
@@ -177,21 +198,24 @@ void RunScreen::lookBack() {
     weekMeters_ = 0;
     weekRuns_ = 0;
     const QString week = QDate::fromString(gymDay(QDateTime::currentDateTime()), Qt::ISODate).addDays(-6).toString(Qt::ISODate);
+    const Sport sport = shownSport();
     for (const Recording& run : store_.finished()) {
+        if (run.sport != sport) continue;
         const bool recent = dayOf(run) >= week;
         const bool needed = !last_ || before_.total.meters < WORTH_M;
         if (!recent && !needed) break;
-        Course course = hermes::course(store_.fixes(run.id), store_.pauses(run.id));
         if (recent) {
-            weekMeters_ += course.total.meters;
+            weekMeters_ += store_.summary(run.id).meters;
             ++weekRuns_;
         }
+        if (!needed) continue;
+        Course course = courseOf(store_, run);
         if (!last_) {
             last_ = run;
             shown_ = course.total;
             lastLines_ = course.lines;
         }
-        if (needed && (before_.marks.empty() || course.total.meters >= WORTH_M)) {
+        if ((before_.marks.empty() || course.total.meters >= WORTH_M)) {
             before_ = std::move(course);
             beforeDay_ = dayOf(run);
         }
@@ -204,7 +228,7 @@ bool RunScreen::silent() const {
 
 std::int64_t RunScreen::clockMs() const {
     const std::int64_t counted = recorder_.report().movingMs;
-    if (!recorder_.active() || recorder_.paused() || recorder_.state() != LocationState::Recording || !sinceFix_.isValid()) return counted;
+    if (!recorder_.active() || recorder_.paused() || recorder_.standing() || recorder_.state() != LocationState::Recording || !sinceFix_.isValid()) return counted;
     // Beyond a few seconds it may be a gap, which does not count.
     return counted + std::min<std::int64_t>(sinceFix_.elapsed(), 3000);
 }
@@ -219,7 +243,10 @@ void RunScreen::refresh() {
     if (std::exchange(immersed_, live) != live) {
         following_ = true;
         aimed_ = false;
-        if (live) closePage();
+        if (live) {
+            closePage();
+            lookBack();
+        }
         emit immersed(live);
     }
     // Nobody looks: the recorder goes on by itself.
@@ -238,13 +265,17 @@ void RunScreen::refresh() {
         }
         words_ = new gym::Paragraph(words, type::text(20, QFont::DemiBold), colors::Ink, panel_);
     }
-    for (Text* each : {title_, week_, when_}) each->setVisible(!numbers && words.isEmpty());
+    const bool idle = !numbers && words.isEmpty();
+    for (Text* each : {title_, week_, when_}) each->setVisible(idle);
+    sports_->setVisible(idle && recorder_.state() == LocationState::Stopped);
+    title_->setText(sportName(sport_));
+    empty_->setText(QStringLiteral("In blue: what a %1 trains").arg(sportWord(sport_)));
     big_->setVisible(numbers);
     unit_->setVisible(numbers);
     primary_->setLabel(refused()              ? QStringLiteral("Open settings")
                        : live                 ? (recorder_.paused() ? QStringLiteral("Resume") : QStringLiteral("Pause"))
                        : cut                  ? QStringLiteral("Resume")
-                                              : QStringLiteral("Start run"));
+                                              : QStringLiteral("Start %1").arg(sportWord(sport_)));
     primary_->setVisible(refused() || live || recorder_.state() == LocationState::Stopped);
     second_->setVisible(refused());
     finish_->setVisible(offersFinish());
@@ -273,6 +304,9 @@ void RunScreen::follow() {
 void RunScreen::tick() {
     const bool live = recorder_.active();
     const TrackReport report = recorder_.report();
+    const Sport sport = shownSport();
+    // On foot in the hills the climb says more than the pace.
+    const bool climbs = sport == Sport::Walk || sport == Sport::Hike;
     const auto say = [&](std::size_t i, const QString& value, const QString& name) {
         facts_[i].value->setText(value);
         facts_[i].name->setText(name);
@@ -281,32 +315,35 @@ void RunScreen::tick() {
         const std::int64_t clock = clockMs();
         big_->setText(kmText(report.meters));
         say(0, timeText(clock), QStringLiteral("Time"));
-        say(1, paceText(report.meters, report.movingMs), QStringLiteral("Per km"));
+        if (climbs) say(1, heightText(report.climbMeters), QStringLiteral("Climb"));
+        else say(1, rateText(sport, report.meters, report.movingMs), rateName(sport));
         const auto other = before_.total.meters >= WORTH_M
                                ? against(report, before_, shortDay(beforeDay_, gymDay(QDateTime::currentDateTime())))
                                : std::nullopt;
         const auto pace = paceNow(recorder_.course());
         if (other) say(2, other->value, other->name);
-        else say(2, pace ? timeText(*pace) : QStringLiteral("–"), QStringLiteral("Per km now"));
+        else say(2, pace ? rateText(sport, 1000, *pace) : QStringLiteral("–"), QStringLiteral("%1 now").arg(rateName(sport)));
     } else if (last_) {
         const QString day = gym::dayText(dayOf(*last_), gymDay(QDateTime::currentDateTime()));
         say(0, kmText(shown_.meters), QStringLiteral("Kilometres"));
         say(1, timeText(shown_.movingMs), QStringLiteral("Time"));
-        say(2, paceText(shown_.meters, shown_.movingMs), QStringLiteral("Per km"));
-        when_->setText(QStringLiteral("Last run, %1").arg(gym::inSentence(day)));
+        if (climbs) say(2, heightText(shown_.climbMeters), QStringLiteral("Climb"));
+        else say(2, rateText(sport, shown_.meters, shown_.movingMs), rateName(sport));
+        when_->setText(QStringLiteral("Last %1, %2").arg(sportWord(sport), gym::inSentence(day)));
         week_->setText(weekRuns_ ? QStringLiteral("%1 km in 7 days").arg(weekMeters_ / 1000, 0, 'f', 1) : QString());
     } else {
         for (std::size_t i = 0; i < facts_.size(); ++i) say(i, {}, {});
         when_->setText({});
         week_->setText({});
     }
-    const bool still = live && recorder_.paused();
+    const bool still = live && (recorder_.paused() || recorder_.standing());
     big_->setColor(still ? colors::Ink3 : colors::Ink);
     badge_->setText(!live                                                ? QString()
                     : recorder_.state() == LocationState::ServicesOff ? QStringLiteral("Location is switched off on this phone")
-                    : still                                              ? QStringLiteral("Paused")
+                    : live && recorder_.paused()                         ? QStringLiteral("Paused")
                     : report.fixes == 0                                  ? QStringLiteral("Finding GPS")
                     : silent()                                           ? QStringLiteral("No GPS signal")
+                    : still                                              ? QStringLiteral("Paused until you move")
                                                                          : QString());
     badgeGround_->setVisible(!badge_->text().isEmpty());
     place();
@@ -314,7 +351,7 @@ void RunScreen::tick() {
 
 void RunScreen::openPage(const Recording& run) {
     closePage();
-    page_ = new RunPage(store_, run, QStringLiteral("Run"), this);
+    page_ = new RunPage(store_, run, sportName(run.sport), this);
     page_->setZ(1);
     page_->setSize(size());
     connect(page_, &gym::Page::back, this, &RunScreen::closePage);
@@ -368,21 +405,34 @@ void RunScreen::place() {
         unit_->setPosition(QPointF(left + big_->implicitWidth() + 6, y - air + big_->implicitHeight() * 0.79 - unit_->implicitHeight() * 0.79));
         y += big_->implicitHeight() - 2 * air + 14;
     }
-    const std::array starts{0.0, 0.34, 0.62};
-    // A run of an hour needs more than its share.
-    double next = 0;
     const bool told = !facts_[0].name->text().isEmpty() && (big_->isVisible() || message_.isEmpty());
+    // A run of an hour needs more than its share; on a narrow phone all three then stand closer and smaller.
+    const std::array starts{0.0, 0.34, 0.62};
+    std::array<double, 3> at{};
+    for (const double size : {27.0, 24.0, 21.0}) {
+        double next = 0;
+        for (std::size_t i = 0; i < facts_.size(); ++i) {
+            facts_[i].value->setFont(type::text(size, QFont::Bold));
+            at[i] = size < 27 ? next : std::max(wide * starts[i], next);
+            next = at[i] + std::max(facts_[i].value->implicitWidth(), facts_[i].name->implicitWidth()) + 16;
+        }
+        if (next - 16 <= wide) break;
+    }
     for (std::size_t i = 0; i < facts_.size(); ++i) {
         facts_[i].value->setVisible(told);
         facts_[i].name->setVisible(told);
-        const double x = left + std::max(wide * starts[i], next);
-        next = x - left + std::max(facts_[i].value->implicitWidth(), facts_[i].name->implicitWidth()) + 16;
-        facts_[i].value->setPosition(QPointF(x, y));
-        facts_[i].name->setPosition(QPointF(x, y + facts_[i].value->implicitHeight() - 1));
+        facts_[i].name->setWidth(std::max(1.0, wide - at[i]));
+        facts_[i].value->setPosition(QPointF(left + at[i], y));
+        facts_[i].name->setPosition(QPointF(left + at[i], y + facts_[i].value->implicitHeight() - 1));
     }
     if (told) y += facts_[0].value->implicitHeight() + facts_[0].name->implicitHeight() + 22;
     else if (!big_->isVisible() && message_.isEmpty()) y += 6;
 
+    if (sports_->isVisible()) {
+        sports_->setPosition(QPointF(left, y));
+        sports_->setSize(QSizeF(wide, touch::TARGET));
+        y += touch::TARGET + 12;
+    }
     const auto row = [&](std::initializer_list<std::pair<Pressable*, double>> items) {
         double parts = 0;
         for (const auto& [item, part] : items) parts += item->isVisible() ? part : 0;

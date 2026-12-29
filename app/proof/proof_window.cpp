@@ -80,6 +80,16 @@ void ProofWindow::addTab(const QString& name, gym::Sign sign, QQuickItem* page) 
     place();
 }
 
+void ProofWindow::clear() {
+    for (const Tab& each : tabs_) {
+        delete each.button;
+        delete each.page;
+    }
+    tabs_.clear();
+    setColor(colors::Ground);
+    line_->setColor(colors::Line);
+}
+
 void ProofWindow::show(int tab) {
     if (tab != shown_) QGuiApplication::inputMethod()->hide();
     shown_ = tab;

@@ -28,6 +28,8 @@ public:
     bool over() const { return over_; }
     /// Left while running, else the length of the next rest.
     int seconds() const;
+    /// Takes the length from the store again, after a backup was restored.
+    void reload();
     /// Seconds of every rest.
     int length() const { return length_; }
     /// How much of the rest is left, from 1 down to 0.

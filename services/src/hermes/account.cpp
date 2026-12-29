@@ -13,8 +13,6 @@ namespace hermes {
 
 namespace {
 
-constexpr int TIMEOUT_MS = 90'000;
-
 QString problemFor(const Account::Answer& answer) {
     const QString error = answer.error();
     if (answer.status == 0) return QStringLiteral("No answer. Check the connection.");
@@ -56,15 +54,17 @@ void Account::forget() {
     store();
 }
 
-void Account::request(const QByteArray& method, const QString& path, const QJsonObject& body, QObject* asker, Done done) {
+void Account::request(const QByteArray& method, const QString& path, const QJsonObject& body, QObject* asker, Done done,
+                      int timeoutMs) {
     QUrl url = server_;
-    url.setPath(path);
+    url.setPath(path.section(QLatin1Char('?'), 0, 0));
+    if (const QString query = path.section(QLatin1Char('?'), 1); !query.isEmpty()) url.setQuery(query);
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     if (signedIn()) request.setRawHeader("Authorization", "Bearer " + token_.toUtf8());
     // The session goes to this server and no other.
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setTransferTimeout(TIMEOUT_MS);
+    request.setTransferTimeout(timeoutMs);
     const QByteArray sent = body.isEmpty() ? QByteArray() : QJsonDocument(body).toJson(QJsonDocument::Compact);
     QNetworkReply* reply = network_.sendCustomRequest(request, method, sent);
     connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);

@@ -5,8 +5,14 @@
 #include "hermes/gym/format.hpp"
 #include "hermes/gym/parts.hpp"
 #include "hermes/gym/stage.hpp"
+#include "hermes/gym/toggle.hpp"
+#include "hermes/gym/units.hpp"
 #include "hermes/rest_timer.hpp"
 #include "hermes/ui/theme/theme.hpp"
+
+#include <algorithm>
+#include <array>
+#include <utility>
 
 namespace hermes::gym {
 
@@ -15,6 +21,8 @@ using namespace ui;
 namespace {
 constexpr double CARD = 226;
 constexpr double LINE = 56;
+constexpr double CHOICE = 54;
+constexpr std::array CUTS{0, 200, 500, 1000};
 }  // namespace
 
 /// One look of the figure to pick, shown as itself.
@@ -31,11 +39,11 @@ public:
           name_(new Text(name, type::text(16, QFont::DemiBold), colors::Ink, this)),
           check_(new Glyph(Sign::Check, 18, colors::Ink, this)) {
         ground_->setRadius(16);
-        ground_->setGradient(QColor(0x2B, 0x30, 0x33), QColor(0x13, 0x15, 0x17));
+        ground_->setGradient(colors::Raised, colors::Panel);
         window_->setClip(true);
         figure_->setTurnable(false);
         figure_->setColours({{{Muscle::Chest, 8}, {Muscle::FrontDelts, 6}, {Muscle::SideDelts, 5}, {Muscle::Abs, 3}}, look});
-        foot_->setGradient(QColor(0x10, 0x12, 0x13, 0), QColor(0x10, 0x12, 0x13));
+        foot_->setGradient(QColor(colors::Panel.red(), colors::Panel.green(), colors::Panel.blue(), 0), colors::Panel);
         rim_->setRadius(16);
         setOn(false);
     }
@@ -74,6 +82,8 @@ private:
 
 Text* SettingsPage::heading(const QString& label) { return new Text(label, type::text(20, QFont::Bold), colors::Ink, column()); }
 
+Text* SettingsPage::label(const QString& text) { return new Text(text, type::text(17), colors::Ink, column()); }
+
 SettingsPage::SettingsPage(GymStore& store, RestTimer& rest, const QString& account, QQuickItem* parent) : Page(parent) {
     setBack(QStringLiteral("Today"));
     QQuickItem* in = column();
@@ -92,7 +102,11 @@ SettingsPage::SettingsPage(GymStore& store, RestTimer& rest, const QString& acco
         });
 
     gym_ = heading(QStringLiteral("Gym"));
-    restLabel_ = new Text(QStringLiteral("Rest between sets"), type::text(16), colors::Ink, in);
+    unitLabel_ = label(QStringLiteral("Weights in"));
+    unit_ = new Segments({QStringLiteral("kg"), QStringLiteral("lb")}, in);
+    unit_->select(unit() == Unit::Pounds ? 1 : 0);
+    connect(unit_, &Segments::chosen, this, [&store](int index) { useUnit(store, index == 1 ? Unit::Pounds : Unit::Kilograms); });
+    restLabel_ = label(QStringLiteral("Rest between sets"));
     rest_ = new Text(clock(rest.length()), type::text(18, QFont::Bold), colors::Ink, in);
     less_ = new Key(Sign::Minus, true, in);
     more_ = new Key(Sign::Plus, true, in);
@@ -113,12 +127,23 @@ SettingsPage::SettingsPage(GymStore& store, RestTimer& rest, const QString& acco
         });
         removed_.push_back(row);
     }
-    data_ = heading(QStringLiteral("Backup"));
+    if (!removed_.empty()) removed_.back()->setHairline(false);
+
+    cardio_ = heading(QStringLiteral("Runs and rides"));
+    pause_ = new Toggle(QStringLiteral("Pause automatically"), store.setting("auto_pause", 1) != 0, in);
+    pauseHint_ = new Paragraph(QStringLiteral("The clock stops while you stand still."), type::text(14), colors::Ink3, in);
+    connect(pause_, &Toggle::switched, this, [&store](bool on) { store.set("auto_pause", on ? 1 : 0); });
+
+    data_ = heading(QStringLiteral("Your data"));
+    import_ = new Row(QStringLiteral("Import runs"), QStringLiteral("GPX or FIT files, or a zip of them"), QString(), in);
+    export_ = new Row(QStringLiteral("Export everything"), QStringLiteral("The file shows where you live"), QString(), in);
     save_ = new Row(QStringLiteral("Back up now"), QString(), QString(), in);
     restore_ = new Row(QStringLiteral("Restore a backup"), QString(), QString(), in);
+    connect(import_, &Pressable::clicked, this, &SettingsPage::importRuns);
+    connect(export_, &Pressable::clicked, this, &SettingsPage::exportAll);
     connect(save_, &Pressable::clicked, this, &SettingsPage::backUp);
     connect(restore_, &Pressable::clicked, this, &SettingsPage::restore);
-    for (Row* each : {save_, restore_}) each->setChevron();
+    for (Row* each : {import_, export_, save_, restore_}) each->setChevron();
     restore_->setHairline(false);
     account_ = heading(QStringLiteral("Account"));
     premium_ = new Row(QStringLiteral("Premium"), QString(), account, in);
@@ -133,7 +158,44 @@ SettingsPage::SettingsPage(GymStore& store, RestTimer& rest, const QString& acco
         type::text(14), colors::Ink3, in);
 }
 
-void SettingsPage::setNotice(const QString& text) { save_->setDetail(text); }
+void SettingsPage::setNotice(const QString& text) {
+    delete std::exchange(notice_, nullptr);
+    if (!text.isEmpty()) notice_ = new Paragraph(text, type::text(15), colors::Ink2, column());
+    relay();
+}
+
+void SettingsPage::setSharing(SharingSettings sharing) {
+    sharing_ = std::move(sharing);
+    if (friends_) return;
+    QQuickItem* in = column();
+    friends_ = heading(QStringLiteral("Friends"));
+    share_ = new Toggle(QStringLiteral("Share every session"), sharing_.shareAll(), in);
+    connect(share_, &Toggle::switched, this, [this](bool on) { sharing_.setShareAll(on); });
+    cutLabel_ = label(QStringLiteral("Hide the ends of routes"));
+    cut_ = new Segments({QStringLiteral("Off"), QStringLiteral("200 m"), QStringLiteral("500 m"), QStringLiteral("1 km")}, in);
+    connect(cut_, &Segments::chosen, this, &SettingsPage::chooseCut);
+    explainCut();
+}
+
+void SettingsPage::chooseCut(int index) {
+    const int meters = CUTS[static_cast<std::size_t>(index)];
+    const bool ask = meters == 0 && sharing_.homeCut() != 0 && !sure_;
+    sure_ = ask;
+    if (!ask) sharing_.setHomeCut(meters);
+    explainCut();
+}
+
+void SettingsPage::explainCut() {
+    const int cut = sharing_.homeCut();
+    const auto at = std::ranges::find(CUTS, cut);
+    cut_->select(at == CUTS.end() ? -1 : static_cast<int>(at - CUTS.begin()));
+    delete std::exchange(cutHint_, nullptr);
+    cutHint_ = new Paragraph(sure_      ? QStringLiteral("Friends will see where you live. Tap Off again if that is fine.")
+                             : cut == 0 ? QStringLiteral("Friends see where your routes start and end, which may be your home.")
+                                        : QStringLiteral("So friends do not see where you live."),
+                             type::text(14), sure_ ? colors::Ink : colors::Ink3, column());
+    relay();
+}
 
 double SettingsPage::lay(double width) {
     double y = title_->implicitHeight() + 22;
@@ -143,7 +205,7 @@ double SettingsPage::lay(double width) {
     };
     const auto row = [&](Row* item) {
         item->setPosition(QPointF(0, y));
-        item->setSize(QSizeF(width, item == save_ ? LINE + 8 : LINE));
+        item->setSize(QSizeF(width, item == import_ || item == export_ ? LINE + 8 : LINE));
         y += item->height();
     };
     head(figure_);
@@ -153,7 +215,15 @@ double SettingsPage::lay(double width) {
         looks_[i]->setSize(QSizeF(wide, CARD));
     }
     y += CARD + 28;
+    const auto hint = [&](Paragraph* text) {
+        text->setPosition(QPointF(0, y));
+        y += text->wrap(width);
+    };
     head(gym_);
+    unitLabel_->setPosition(QPointF(0, y + (LINE - unitLabel_->implicitHeight()) / 2));
+    unit_->setSize(QSizeF(132, CHOICE));
+    unit_->setPosition(QPointF(width - unit_->width(), y + (LINE - CHOICE) / 2));
+    y += LINE;
     const double middle = y + LINE / 2;
     restLabel_->setPosition(QPointF(0, middle - restLabel_->implicitHeight() / 2));
     more_->setSize(QSizeF(touch::TARGET, touch::TARGET));
@@ -164,9 +234,32 @@ double SettingsPage::lay(double width) {
     y += LINE;
     for (Row* each : removed_) row(each);
     y += 22;
+    head(cardio_);
+    pause_->setPosition(QPointF(0, y));
+    pause_->setSize(QSizeF(width, Toggle::HIGH));
+    y += Toggle::HIGH - 6;
+    hint(pauseHint_);
+    if (friends_) {
+        y += 22;
+        head(friends_);
+        share_->setPosition(QPointF(0, y));
+        share_->setSize(QSizeF(width, Toggle::HIGH));
+        y += Toggle::HIGH + 6;
+        cutLabel_->setPosition(QPointF(0, y));
+        y += cutLabel_->implicitHeight() + 2;
+        hint(cutHint_);
+        y += 8;
+        cut_->setPosition(QPointF(0, y));
+        cut_->setSize(QSizeF(width, CHOICE));
+        y += CHOICE;
+    }
+    y += 22;
     head(data_);
-    row(save_);
-    row(restore_);
+    if (notice_) {
+        hint(notice_);
+        y += 4;
+    }
+    for (Row* each : {import_, export_, save_, restore_}) row(each);
     y += 22;
     head(account_);
     row(premium_);

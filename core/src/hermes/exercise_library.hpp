@@ -38,6 +38,8 @@ const LibraryExercise* findExercise(std::string_view name);
 std::vector<Muscle> likelyMuscles(std::string_view name);
 
 ExerciseKind kindOf(const LibraryExercise& exercise);
+/// On the assisted machines, where more weight is more help.
+bool weightHelps(const LibraryExercise& exercise);
 
 std::string_view nameOf(BodyPart part);
 std::string_view nameOf(Equipment equipment);

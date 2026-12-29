@@ -58,7 +58,7 @@ struct GymDay {
     bool operator==(const GymDay&) const = default;
 };
 
-/// The best of one exercise, warm-ups left out; nothing where no set qualifies.
+/// The best of one exercise, warm-ups left out; nothing where no set qualifies. Where weight is help, only mostReps.
 struct GymBest {
     struct One {
         QString day;
@@ -120,7 +120,7 @@ public:
     /// 0 when there is none of that name.
     std::int64_t exercise(const QString& name) const;
 
-    /// A set with neither number is removed. The time is kept from when it was first stored.
+    /// A set with no weight, reps or time is removed. The time is kept from when it was first stored.
     void save(const QString& day, std::int64_t exercise, int number, const GymSet& set, std::int64_t timeMs = 0);
     /// When the day's first set was stored; 0 when unknown.
     std::int64_t startedMs(const QString& day) const;
@@ -149,7 +149,12 @@ public:
     void setDetails(const QString& day, const QString& title, const QString& note);
     /// The same on every device, for sharing: a UUIDv7 made when first asked for.
     QString uid(const QString& day);
-    /// Takes the day's sets out of every list; restoreDay() brings them back.
+    /// A day deleted or emptied here, not merely unknown.
+    bool removed(const QString& uid) const;
+    /// The day with this uid that has sets; empty when there is none.
+    QString dayOf(const QString& uid) const;
+    /// Takes the day's sets and words out of every list; restoreDay() brings them back. What was saved for the day
+    /// in between stays, too.
     void removeDay(const QString& day);
     void restoreDay(const QString& day);
 
@@ -160,8 +165,9 @@ public:
     std::int64_t changes() const;
     /// Writes the whole log to one file, replacing it.
     void copyTo(const QString& path) const;
-    /// Replaces workouts and sets with those in a file from copyTo(). A file that is no gym log changes nothing and
-    /// throws. An older log is brought up to date in place.
+    /// Replaces workouts and sets with those in a file from copyTo(), and takes over its settings; ones it lacks
+    /// stay, and so does a larger cut around shared routes. A file that is no gym log changes nothing and throws. An
+    /// older log is brought up to date in place.
     void replaceFrom(const QString& path);
 
 private:

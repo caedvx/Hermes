@@ -3,6 +3,7 @@
 
 #include <QCoreApplication>
 #include <QJniObject>
+#include <QThreadPool>
 #include <QtCore/private/qandroidextras_p.h>
 
 namespace hermes::phone {
@@ -10,7 +11,11 @@ namespace hermes::phone {
 namespace {
 constexpr char ALARM[] = "com/caedvx/hermes/RestAlarm";
 constexpr char FILES[] = "com/caedvx/hermes/BackupFile";
+constexpr char PICKED[] = "com/caedvx/hermes/PickedFiles";
+constexpr char SHARE[] = "com/caedvx/hermes/Share";
+constexpr char PLANS[] = "com/caedvx/hermes/PlanAlarm";
 constexpr int PICK = 7001;
+constexpr int PICK_MANY = 7002;
 constexpr int RESULT_OK = -1;
 
 QJniObject activity() { return QNativeInterface::QAndroidApplication::context(); }
@@ -37,10 +42,44 @@ void pickFile(const QString& path, std::function<void(bool copied)> done) {
     });
 }
 
-void pickFiles(const QString&, std::function<void(const QStringList&)>) {}
-void shareText(const QString&) {}
-void shareFile(const QString&, const QString&) {}
-void remindAt(int, qint64, const QString&, const QString&) {}
-void tick() {}
+void pickFiles(const QString& folder, std::function<void(const QStringList& paths)> done) {
+    const QJniObject intent = QJniObject::callStaticObjectMethod(PICKED, "picker", "()Landroid/content/Intent;");
+    QtAndroidPrivate::startActivity(intent, PICK_MANY, [folder, done](int, int result, const QJniObject& data) {
+        if (result != RESULT_OK || !data.isValid()) return;
+        QThreadPool::globalInstance()->start([folder, done, data] {
+            const QString copies =
+                QJniObject::callStaticObjectMethod(
+                    PICKED, "copy",
+                    "(Landroid/content/Context;Landroid/content/Intent;Ljava/lang/String;)Ljava/lang/String;",
+                    activity().object(), data.object(), QJniObject::fromString(folder).object<jstring>())
+                    .toString();
+            const QStringList paths = copies.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            QMetaObject::invokeMethod(qApp, [done, paths] { done(paths); }, Qt::QueuedConnection);
+        });
+    });
+}
+
+void shareText(const QString& text) {
+    QJniObject::callStaticMethod<void>(SHARE, "text", "(Landroid/content/Context;Ljava/lang/String;)V",
+                                       activity().object(), QJniObject::fromString(text).object<jstring>());
+}
+
+void shareFile(const QString& path, const QString& mimeType) {
+    QJniObject::callStaticMethod<void>(
+        SHARE, "file", "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V", activity().object(),
+        QJniObject::fromString(path).object<jstring>(), QJniObject::fromString(mimeType).object<jstring>());
+}
+
+void remindAt(int number, qint64 atMs, const QString& title, const QString& text) {
+    QJniObject::callStaticMethod<void>(
+        PLANS, "set", "(Landroid/content/Context;IJLjava/lang/String;Ljava/lang/String;)V", activity().object(),
+        jint(number), jlong(atMs), QJniObject::fromString(title).object<jstring>(),
+        QJniObject::fromString(text).object<jstring>());
+}
+
+void tick() {
+    QJniObject::callStaticMethod<void>("com/caedvx/hermes/Haptics", "tick", "(Landroid/content/Context;)V",
+                                       activity().object());
+}
 
 }  // namespace hermes::phone

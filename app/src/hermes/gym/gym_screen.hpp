@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "hermes/gym/day_page.hpp"
+#include "hermes/gym/settings_page.hpp"
 #include "hermes/gym_store.hpp"
 
 #include <QQuickItem>
@@ -47,17 +49,30 @@ public:
     void showSummary(std::int64_t workout);
     void showAccount();
     void showLibrary(std::int64_t workout, bool fromEdit);
+    /// What an exercise of the user's own counts and trains, from the workout's edit page.
+    void showOwn(std::int64_t workout, std::int64_t exercise);
+    /// Makes the line at the foot of a finished session. DayPage has its own setter.
+    void setShareRow(ShareRowFactory make) { shareRow_ = std::move(make); }
+    /// The choices about friends for the settings; none are shown without them.
+    void setSharing(const SharingSettings& sharing) { sharing_ = sharing; }
 
 signals:
     void backUp();
     void restore();
+    void importRuns();
+    void exportAll();
     /// Sets are being done: the page wants the whole window.
     void immersed(bool on);
+    /// The summary of a session with sets was closed. Again for the same day only when its sets changed since.
+    void sessionEnded(const QString& day);
 
 protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override;
+    void itemChange(ItemChange change, const ItemChangeData& data) override;
 
 private:
+    void showSummary(std::int64_t workout, const std::pair<std::int64_t, QString>& best);
+    void endSession(const QString& day);
     void show(Page* page, int depth);
     void place();
     void leaveHelp();
@@ -77,6 +92,18 @@ private:
     bool immersed_ = false;
     QString notice_;
     std::int64_t helpFrom_ = 0;
+    /// The workout on screen was opened from help, and back leads there.
+    bool fromHelp_ = false;
+    /// Help as it was left: how long the talk was, how far down, and what was typed.
+    struct {
+        std::size_t turns = 0;
+        double place = 0;
+        QString typed;
+    } left_;
+    ShareRowFactory shareRow_;
+    SharingSettings sharing_;
+    /// The store's changes when this was last seen.
+    std::int64_t seen_ = 0;
     ui::Tween* enter_;
     double from_ = 0;
     RestBar* bar_;

@@ -22,6 +22,7 @@ class Button;
 namespace hermes::gym {
 class Figure;
 class Page;
+class Segments;
 }
 
 namespace hermes::run {
@@ -49,6 +50,11 @@ public:
     QStringList facts() const;
     void press();
     void finish();
+    /// What the next recording is; everything the start shows is about this sport.
+    void choose(Sport sport);
+    Sport sport() const { return sport_; }
+    /// Whether runs and rides stop counting while the phone stands still. On at first.
+    void setAutoPause(bool on) { autoPause_ = on; }
 
     gym::Page* page() const { return page_; }
     bool canGoBack() const { return page_ != nullptr; }
@@ -72,6 +78,9 @@ private:
     void tick();
     void place();
     void lookBack();
+    void begin();
+    /// Of the recording under way, or of the next.
+    Sport shownSport() const;
     void follow();
     void openPage(const Recording& run);
     void closePage();
@@ -106,12 +115,15 @@ private:
     ui::Text* big_;
     ui::Text* unit_;
     std::array<Fact, 3> facts_;
+    gym::Segments* sports_;
     ui::Button* primary_;
     ui::Button* second_;
     HoldButton* finish_;
     QString message_;
 
-    /// The last finished run, for the start.
+    Sport sport_ = Sport::Run;
+    bool autoPause_ = true;
+    /// The last finished run of this sport, for the start.
     std::optional<Recording> last_;
     TrackReport shown_;
     std::vector<std::vector<Fix>> lastLines_;

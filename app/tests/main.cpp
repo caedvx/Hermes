@@ -4,5 +4,8 @@
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
-    return Catch::Session().run(argc, argv);
+    const int failed = Catch::Session().run(argc, argv);
+    // What was let go with deleteLater() while no event loop ran.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    return failed;
 }

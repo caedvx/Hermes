@@ -39,6 +39,11 @@ void RestTimer::adjust(int seconds) {
     emit changed();
 }
 
+void RestTimer::reload() {
+    length_ = std::clamp(static_cast<int>(store_.setting(LENGTH, 120)), STEP, LONGEST);
+    emit changed();
+}
+
 void RestTimer::tick() {
     if (!running()) return;
     if (now_() >= end_) {
