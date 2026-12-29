@@ -454,7 +454,7 @@ TEST_CASE("history lists the days, and a day opens with what was lifted") {
     Gym gym;
     HistoryScreen history(gym.store);
     history.setSize(QSizeF(390, 760));
-    CHECK(history.page()->texts().contains("Sets you finish show up here."));
+    CHECK(history.page()->texts().contains("Workouts and runs you finish show up here."));
     gym.store.save("2026-12-17", 1, 1, {77'500, 8}, 1'000'000);
     for (int number = 1; number <= 3; ++number) gym.store.save("2026-12-24", 1, number, {80'000, 8}, 1'000'000 + number * 600'000);
     gym.store.save("2026-12-24", 2, 1, {60'000, 8}, 4'000'000);

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "map_screen.hpp"
 #include "proof_window.hpp"
-#include "record_screen.hpp"
 
 #include "hermes/coach.hpp"
 #include "hermes/fix_store.hpp"
@@ -13,6 +12,9 @@
 #include "hermes/recorder.hpp"
 #include "hermes/replay_source.hpp"
 #include "hermes/rest_timer.hpp"
+#include "hermes/run/format.hpp"
+#include "hermes/run/run_page.hpp"
+#include "hermes/run/run_screen.hpp"
 #if defined(Q_OS_ANDROID)
 #include "hermes/android/android_source.hpp"
 #include "hermes/android/gym_phone.hpp"
@@ -30,34 +32,38 @@
 
 #include <memory>
 #include <stdexcept>
+#include <tuple>
 
 namespace {
 
-/// The phone's back key goes one page back in the gym part before it leaves the app.
+/// The phone's back key goes one page back before it leaves the app.
+template <typename... Screens>
 class BackKey : public QObject {
 public:
-    BackKey(hermes::gym::GymScreen* gym, hermes::gym::HistoryScreen* history, QObject* parent)
-        : QObject(parent), gym_(gym), history_(history) {}
+    explicit BackKey(QObject* parent, Screens*... screens) : QObject(parent), screens_(screens...) {}
     bool eventFilter(QObject*, QEvent* event) override {
         if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) return false;
         const int key = static_cast<QKeyEvent*>(event)->key();
         if (key != Qt::Key_Back && key != Qt::Key_Escape) return false;
-        const bool release = event->type() == QEvent::KeyRelease;
-        if (gym_->isVisible() && gym_->canGoBack()) {
-            if (release) gym_->goBack();
-        } else if (history_->isVisible() && history_->canGoBack()) {
-            if (release) history_->goBack();
-        } else {
-            return false;
-        }
+        const auto back = [&](auto* screen) {
+            if (!screen->isVisible() || !screen->canGoBack()) return false;
+            if (event->type() == QEvent::KeyRelease) screen->goBack();
+            return true;
+        };
+        if (!std::apply([&](auto*... each) { return (back(each) || ...); }, screens_)) return false;
         event->accept();
         return true;
     }
 
 private:
-    hermes::gym::GymScreen* gym_;
-    hermes::gym::HistoryScreen* history_;
+    std::tuple<Screens*...> screens_;
 };
+
+/// The newest run on disk, or a made-up one.
+std::vector<hermes::Fix> replayed(const hermes::FixStore& store) {
+    const auto runs = store.finished();
+    return runs.empty() ? hermes::syntheticTrack(3600, 1000) : store.fixes(runs.front().id);
+}
 
 }  // namespace
 
@@ -68,10 +74,11 @@ int main(int argc, char** argv) {
 
     QCommandLineParser arguments;
     arguments.addHelpOption();
-    const QCommandLineOption replay(QStringLiteral("replay"), QStringLiteral("Start a made-up run at once."));
+    const QCommandLineOption replay(QStringLiteral("replay"), QStringLiteral("Run the last run again, or a made-up one, 60 times as fast."));
     const QCommandLineOption tab(QStringLiteral("tab"), QStringLiteral("Open this tab first."), QStringLiteral("number"));
     const QCommandLineOption open(QStringLiteral("open"), QStringLiteral("Open this part of a workout already used: workout, "
-                                                                         "exercise, rest, summary, settings, edit, library, account or help."), QStringLiteral("part"));
+                                                                         "exercise, rest, summary, settings, edit, library, account or help; "
+                                                                         "or run, the newest one in the history, or paused, with --replay."), QStringLiteral("part"));
     const QCommandLineOption server(QStringLiteral("server"), QStringLiteral("Use this Hermes server."), QStringLiteral("url"));
     const QCommandLineOption ask(QStringLiteral("ask"), QStringLiteral("Ask for a shorter leg day at once."));
     const QCommandLineOption streets(QStringLiteral("streets"), QStringLiteral("Show the map of Copenhagen."));
@@ -90,20 +97,20 @@ int main(int argc, char** argv) {
 #elif defined(Q_OS_IOS)
     if (!arguments.isSet(replay)) source = std::make_unique<hermes::IosSource>();
 #endif
-    if (!source) source = std::make_unique<hermes::ReplaySource>(hermes::syntheticTrack(3600, 1000), 60);
+    if (!source) source = std::make_unique<hermes::ReplaySource>(replayed(store), 60);
     hermes::Recorder recorder(store, *source);
 
     hermes::proof::ProofWindow window;
-    auto* record = new hermes::proof::RecordScreen(recorder);
+    auto* record = new hermes::run::RunScreen(store, recorder);
 #if defined(Q_OS_ANDROID)
-    QObject::connect(record, &hermes::proof::RecordScreen::openSettings, [] { hermes::AndroidSource::openSettings(); });
+    QObject::connect(record, &hermes::run::RunScreen::openSettings, [] { hermes::AndroidSource::openSettings(); });
     if (auto* phone = qobject_cast<hermes::AndroidSource*>(source.get()))
         QObject::connect(&recorder, &hermes::Recorder::changed, phone, [&recorder, phone] {
             const hermes::TrackReport report = recorder.report();
-            if (report.fixes > 0) phone->showProgress(hermes::proof::progressText(report));
+            if (report.fixes > 0) phone->showProgress(hermes::run::progressText(report));
         });
 #elif defined(Q_OS_IOS)
-    QObject::connect(record, &hermes::proof::RecordScreen::openSettings, [] { hermes::IosSource::openSettings(); });
+    QObject::connect(record, &hermes::run::RunScreen::openSettings, [] { hermes::IosSource::openSettings(); });
 #endif
     hermes::GymStore gym(folder + QStringLiteral("/gym.db"));
     hermes::RestTimer rest(gym);
@@ -112,7 +119,7 @@ int main(int argc, char** argv) {
     account.refresh();
     hermes::Coach coach(gym, account);
     auto* training = new hermes::gym::GymScreen(gym, rest, account, coach, hermes::gymDay(QDateTime::currentDateTime()));
-    auto* history = new hermes::gym::HistoryScreen(gym);
+    auto* history = new hermes::gym::HistoryScreen(gym, [&store] { return hermes::run::historyEntries(store); });
     const auto backUp = [&gym, folder, training] {
         const QString copy = folder + QStringLiteral("/gym-backup.db");
         bool saved = false;
@@ -159,11 +166,12 @@ int main(int argc, char** argv) {
     using hermes::gym::Sign;
     window.addTab(QStringLiteral("Today"), Sign::Day, training);
     window.addTab(QStringLiteral("Run"), Sign::Route, record);
-    QObject::connect(training, &hermes::gym::GymScreen::immersed, &window, &hermes::proof::ProofWindow::setImmersed);
+    QObject::connect(training, &hermes::gym::GymScreen::immersed, &window, [&window, training](bool on) { window.setImmersed(training, on); });
+    QObject::connect(record, &hermes::run::RunScreen::immersed, &window, [&window, record](bool on) { window.setImmersed(record, on); });
     QObject::connect(&window, &hermes::proof::ProofWindow::laidOut, training, [training](std::optional<double> top) {
         training->setTyping(top.has_value());
     });
-    window.installEventFilter(new BackKey(training, history, &window));
+    window.installEventFilter(new BackKey(&window, training, record, history));
     window.addTab(QStringLiteral("History"), Sign::Lines, history);
     auto* map = new hermes::proof::MapScreen;
     window.addTab(QStringLiteral("Map"), Sign::Streets, map);
@@ -194,6 +202,12 @@ int main(int argc, char** argv) {
             training->showExercise(first, next);
         }
     }
+    if (arguments.value(open) == QLatin1StringView("run"))
+        if (const auto runs = hermes::run::historyEntries(store); !runs.empty()) {
+            window.show(2);
+            history->showEntry(runs.front());
+        }
+    if (arguments.value(open) == QLatin1StringView("paused")) QTimer::singleShot(3000, &recorder, &hermes::Recorder::pause);
     if (arguments.isSet(ask)) {
         training->showCoach();
         coach.ask(QStringLiteral("Make my leg day shorter"), hermes::gymDay(QDateTime::currentDateTime()));

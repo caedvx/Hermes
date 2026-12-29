@@ -91,3 +91,46 @@ TEST_CASE("a recording left open by a crash can be finished without going on") {
     CHECK_FALSE(recorder.interrupted());
     CHECK_FALSE(store.unfinished().has_value());
 }
+
+TEST_CASE("a pause stops the count, also across a crash, until it is ended") {
+    QTemporaryDir dir;
+    FixStore store(dir.filePath("proof.db"));
+    ReplaySource source(syntheticTrack(30, 1000), 100);
+    double before = 0;
+    {
+        Recorder recorder(store, source);
+        recorder.start();
+        waitForFixes(recorder, 5);
+        CHECK_FALSE(recorder.paused());
+        recorder.pause();
+        before = recorder.report().meters;
+        CHECK(recorder.paused());
+        waitForFixes(recorder, 12);
+        CHECK(recorder.report().meters == before);
+        source.stop();
+    }
+    Recorder recorder(store, source);
+    recorder.resume();
+    CHECK(recorder.paused());
+    recorder.unpause();
+    CHECK_FALSE(recorder.paused());
+    waitForFixes(recorder, 20);
+    CHECK(recorder.report().meters > before);
+}
+
+TEST_CASE("finishing keeps a run and drops one that never moved") {
+    QTemporaryDir dir;
+    FixStore store(dir.filePath("proof.db"));
+    ReplaySource source(syntheticTrack(10, 1000), 100);
+    Recorder recorder(store, source);
+    recorder.start();
+    CHECK_FALSE(recorder.finish().has_value());
+    CHECK(store.finished().empty());
+    ReplaySource moving(syntheticTrack(10, 1000), 100);
+    Recorder second(store, moving);
+    second.start();
+    waitForFixes(second, 5);
+    const auto id = second.finish();
+    REQUIRE(id.has_value());
+    CHECK(store.finished().front().id == *id);
+}

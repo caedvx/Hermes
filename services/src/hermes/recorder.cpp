@@ -10,11 +10,21 @@ namespace hermes {
 Recorder::Recorder(FixStore& store, LocationSource& source) : store_(store), source_(source) {
     connect(&source_, &LocationSource::stateChanged, this, &Recorder::sourceChanged);
     connect(&source_, &LocationSource::fix, this, &Recorder::add);
-    if (const auto cutOff = store_.unfinished()) fixes_ = store_.fixes(*cutOff);
+    if (const auto cutOff = store_.unfinished()) load(*cutOff);
+}
+
+void Recorder::load(std::int64_t recording) {
+    fixes_ = store_.fixes(recording);
+    pauses_ = store_.pauses(recording);
+    work();
 }
 
 void Recorder::start() {
-    if (!recording_) fixes_.clear();
+    if (!recording_) {
+        fixes_.clear();
+        pauses_.clear();
+        work();
+    }
     source_.start();
 }
 
@@ -22,15 +32,38 @@ void Recorder::resume() {
     if (recording_) return;
     recording_ = store_.unfinished();
     if (!recording_) return;
-    fixes_ = store_.fixes(*recording_);
+    load(*recording_);
     source_.start();
     emit changed();
 }
 
-void Recorder::finish() {
-    if (const auto open = recording_ ? recording_ : store_.unfinished()) store_.finish(*open);
+std::optional<std::int64_t> Recorder::finish() {
+    std::optional<std::int64_t> kept = recording_ ? recording_ : store_.unfinished();
+    if (kept && course_.marks.size() < 2) {
+        store_.remove(*kept);
+        kept.reset();
+    }
+    if (kept) store_.finish(*kept);
     recording_.reset();
     source_.stop();
+    emit changed();
+    return kept;
+}
+
+void Recorder::pause() {
+    if (!recording_ || paused()) return;
+    // Counted in the source's own time, which need not be this device's.
+    pauses_.push_back({.startMs = lastMs()});
+    store_.beginPause(*recording_, lastMs());
+    work();
+    emit changed();
+}
+
+void Recorder::unpause() {
+    if (!recording_ || !paused()) return;
+    pauses_.back().endMs = lastMs();
+    store_.endPause(*recording_, lastMs());
+    work();
     emit changed();
 }
 
@@ -46,6 +79,7 @@ void Recorder::add(const Fix& fix) {
     if (!recording_) return;
     store_.append(*recording_, fix);
     fixes_.push_back(fix);
+    work();
     emit changed();
 }
 

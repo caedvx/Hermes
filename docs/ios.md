@@ -44,9 +44,9 @@ To avoid picking the team after every configure, add `-DHERMES_TEAM_ID=<team ID>
 |---|---|---|
 | Map | Map tab, Copenhagen, then Measure. Leave the phone alone for 20 seconds. | The line with the frame times, and iPhone model |
 | Sheet | Drag the sheet up and down over the map | Does it stick to your finger? |
-| GPS | Record tab, Start, allow location with Precise on. Lock the phone and walk for 60 minutes. | Time, longest gap, gaps over 10 s, points |
-| Crash | While recording, press Crash now. Open the app again and press Continue. | Is the distance from before still there? |
-| Refusal | Turn off location for Hermes Proof in Settings, press Start | Which message shows |
+| GPS | Run tab, Start run, allow location with Precise on. Lock the phone and walk for 60 minutes, then hold to finish. | Time, and the GPS line at the foot of the run |
+| Crash | During a run, close the app by swiping it away. Open it again, Run tab, Continue. | Is the distance from before still there? |
+| Refusal | Turn off location for Hermes Proof in Settings, press Start run | Which message shows |
 | Sets | Sets tab: change the weight in every row, using Next | Does the keyboard ever cover the field? Anything that felt wrong? |
 
 If it crashes by itself, also send the log: Xcode > Window > Devices and Simulators > View Device Logs.

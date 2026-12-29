@@ -7,6 +7,12 @@
 
 namespace hermes {
 
+struct Recording {
+    std::int64_t id = 0;
+    std::int64_t startMs = 0;
+    bool operator==(const Recording&) const = default;
+};
+
 /// Recordings on disk. Every append is its own commit, so a killed app keeps all it had stored.
 /// Throws std::runtime_error when the database refuses.
 class FixStore {
@@ -21,6 +27,14 @@ public:
     void finish(std::int64_t recording);
     std::optional<std::int64_t> unfinished() const;
     std::vector<Fix> fixes(std::int64_t recording) const;
+    void beginPause(std::int64_t recording, std::int64_t startMs);
+    /// Ends the pause still open, if there is one.
+    void endPause(std::int64_t recording, std::int64_t endMs);
+    std::vector<Pause> pauses(std::int64_t recording) const;
+    /// Finished recordings, newest first.
+    std::vector<Recording> finished() const;
+    /// Deletes the recording and everything in it for good.
+    void remove(std::int64_t recording);
 
 private:
     QString connection_;

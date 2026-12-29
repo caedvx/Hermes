@@ -57,21 +57,33 @@ void showThumb(Row* row, const FigureColours& colours) {
 
 }  // namespace
 
-HistoryPage::HistoryPage(const GymStore& store, QQuickItem* parent) : Page(parent) {
+HistoryPage::HistoryPage(const GymStore& store, const HistoryEntries& others, QQuickItem* parent) : Page(parent) {
     QQuickItem* in = column();
     title_ = new Text(QStringLiteral("History"), type::text(29, QFont::Bold), colors::Ink, in);
     total_ = new Text(QStringLiteral("Sets per week"), type::text(15), colors::Ink2, in);
     const std::vector<GymDay> days = store.history(DAYS);
-    if (days.empty()) {
-        total_->setVisible(false);
-        empty_ = new Text(QStringLiteral("Sets you finish show up here."), type::text(16), colors::Ink3, in);
+    total_->setVisible(!days.empty());
+    if (days.empty() && others.empty()) {
+        empty_ = new Text(QStringLiteral("Workouts and runs you finish show up here."), type::text(16), colors::Ink3, in);
         return;
     }
     const QString today = gymDay(QDateTime::currentDateTime());
     const QDate now = QDate::fromString(today, Qt::ISODate);
     const QDate monday = now.addDays(1 - now.dayOfWeek());
     std::array<int, WEEKS> weeks{};
+    auto other = others.begin();
+    const auto addOthers = [&](const QString& until) {
+        for (; other != others.end() && other->day >= until; ++other) {
+            auto* row = new Row(dayText(other->day, today), other->detail, other->right, in);
+            row->setRightStrong();
+            row->setRightDetail(other->rightDetail);
+            row->setPicture(other->picture, THUMB);
+            connect(row, &Pressable::clicked, this, [this, entry = *other] { emit openEntry(entry); });
+            rows_.push_back(row);
+        }
+    };
     for (const GymDay& day : days) {
+        addOthers(day.day);
         int sets = 0;
         double lifted = 0;
         FigureColours colours{{}, figureLook(store)};
@@ -93,7 +105,9 @@ HistoryPage::HistoryPage(const GymStore& store, QQuickItem* parent) : Page(paren
         connect(row, &Pressable::clicked, this, [this, day = day.day] { emit openDay(day); });
         rows_.push_back(row);
     }
+    addOthers(QString());
     rows_.back()->setHairline(false);
+    if (days.empty()) return;
     for (int i = 0; i < WEEKS; ++i) {
         const QDate start = monday.addDays(-7 * (WEEKS - 1 - i));
         const QString name = i == WEEKS - 1                     ? QStringLiteral("Now")
@@ -117,6 +131,7 @@ double HistoryPage::lay(double width) {
         return y + 40;
     }
     y += 16;
+    if (weeks_.empty()) y -= 20 + BARS + 24 + 14;
     int most = 1;
     for (const Week& each : weeks_) most = std::max(most, each.sets);
     constexpr double GAP = 7;
@@ -140,8 +155,8 @@ double HistoryPage::lay(double width) {
     return y;
 }
 
-HistoryScreen::HistoryScreen(const GymStore& store, QQuickItem* parent)
-    : QQuickItem(parent), store_(store), enter_(new Tween(1, [this](double at) {
+HistoryScreen::HistoryScreen(const GymStore& store, std::function<HistoryEntries()> others, QQuickItem* parent)
+    : QQuickItem(parent), store_(store), others_(std::move(others)), enter_(new Tween(1, [this](double at) {
           if (!page_) return;
           page_->setOpacity(at);
           page_->setX(from_ * (1 - at));
@@ -164,9 +179,16 @@ void HistoryScreen::show(Page* page, bool day) {
 }
 
 void HistoryScreen::rebuild() {
-    auto* page = new HistoryPage(store_, this);
+    auto* page = new HistoryPage(store_, others_ ? others_() : HistoryEntries(), this);
     connect(page, &HistoryPage::openDay, this, &HistoryScreen::showDay);
+    connect(page, &HistoryPage::openEntry, this, &HistoryScreen::showEntry);
     show(page, false);
+}
+
+void HistoryScreen::showEntry(const HistoryEntry& entry) {
+    Page* page = entry.open(this);
+    connect(page, &Page::back, this, &HistoryScreen::rebuild);
+    show(page, true);
 }
 
 void HistoryScreen::showDay(const QString& day) {

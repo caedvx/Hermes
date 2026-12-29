@@ -36,6 +36,9 @@ FixStore::FixStore(const QString& path) : connection_(QUuid::createUuid().toStri
                          "recording INTEGER NOT NULL REFERENCES recording(id), seq INTEGER NOT NULL, "
                          "time_ms INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, accuracy REAL NOT NULL, "
                          "altitude REAL, speed REAL, PRIMARY KEY(recording, seq)) WITHOUT ROWID");
+        run(connection_, "CREATE TABLE IF NOT EXISTS pause("
+                         "id INTEGER PRIMARY KEY, recording INTEGER NOT NULL REFERENCES recording(id), "
+                         "start_ms INTEGER NOT NULL, end_ms INTEGER)");
     } catch (...) {
         QSqlDatabase::removeDatabase(connection_);
         throw;
@@ -78,6 +81,37 @@ std::vector<Fix> FixStore::fixes(std::int64_t recording) const {
                              .altitude = optionalAt(query, 4),
                              .speed = optionalAt(query, 5)});
     return result;
+}
+
+void FixStore::beginPause(std::int64_t recording, std::int64_t startMs) {
+    run(connection_, "INSERT INTO pause(recording, start_ms) VALUES(?, ?)", {qlonglong(recording), qlonglong(startMs)});
+}
+
+void FixStore::endPause(std::int64_t recording, std::int64_t endMs) {
+    run(connection_, "UPDATE pause SET end_ms = ? WHERE recording = ? AND end_ms IS NULL", {qlonglong(endMs), qlonglong(recording)});
+}
+
+std::vector<Pause> FixStore::pauses(std::int64_t recording) const {
+    QSqlQuery query = run(connection_, "SELECT start_ms, end_ms FROM pause WHERE recording = ? ORDER BY id", {qlonglong(recording)});
+    std::vector<Pause> result;
+    while (query.next()) {
+        Pause& pause = result.emplace_back(Pause{.startMs = query.value(0).toLongLong()});
+        if (!query.isNull(1)) pause.endMs = query.value(1).toLongLong();
+    }
+    return result;
+}
+
+std::vector<Recording> FixStore::finished() const {
+    QSqlQuery query = run(connection_, "SELECT id, start_ms FROM recording WHERE finished = 1 ORDER BY start_ms DESC, id DESC");
+    std::vector<Recording> result;
+    while (query.next()) result.push_back({query.value(0).toLongLong(), query.value(1).toLongLong()});
+    return result;
+}
+
+void FixStore::remove(std::int64_t recording) {
+    // The recording goes last: cut short, what is left is an empty run and not points without one.
+    for (const char* sql : {"DELETE FROM fix WHERE recording = ?", "DELETE FROM pause WHERE recording = ?", "DELETE FROM recording WHERE id = ?"})
+        run(connection_, sql, {qlonglong(recording)});
 }
 
 }  // namespace hermes

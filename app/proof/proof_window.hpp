@@ -29,8 +29,8 @@ class ProofWindow : public QQuickWindow {
 public:
     ProofWindow();
     void addTab(const QString& name, gym::Sign sign, QQuickItem* page);
-    /// The tabs step aside for a page that wants the whole window.
-    void setImmersed(bool on);
+    /// The tabs step aside while this page shows and wants the whole window.
+    void setImmersed(QQuickItem* page, bool on);
     void show(int tab);
 
 signals:
@@ -46,11 +46,11 @@ private:
     struct Tab {
         TabButton* button;
         QQuickItem* page;
+        bool immersed = false;
     };
     std::vector<Tab> tabs_;
     ui::RoundedRect* line_;
     int shown_ = 0;
-    bool immersed_ = false;
 };
 
 }  // namespace hermes::proof

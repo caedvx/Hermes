@@ -40,13 +40,17 @@ target_link_libraries(hermes_gym PUBLIC hermes_ui hermes_services PRIVATE hermes
 file(GLOB figure_files RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS figure/*.jpg figure/*.png figure/*.txt)
 qt_add_resources(hermes_gym "hermes_figure" PREFIX "/" FILES ${figure_files})
 
+file(GLOB run_sources CONFIGURE_DEPENDS src/hermes/run/*.cpp src/hermes/run/*.hpp)
+add_library(hermes_run STATIC ${run_sources})
+target_include_directories(hermes_run PUBLIC src)
+target_link_libraries(hermes_run PUBLIC hermes_gym hermes_map PRIVATE hermes_warnings)
+
 add_library(hermes_proof_screens STATIC
   proof/frame_meter.cpp proof/frame_meter.hpp
   proof/map_screen.cpp proof/map_screen.hpp
-  proof/proof_window.cpp proof/proof_window.hpp
-  proof/record_screen.cpp proof/record_screen.hpp)
+  proof/proof_window.cpp proof/proof_window.hpp)
 target_include_directories(hermes_proof_screens PUBLIC proof)
-target_link_libraries(hermes_proof_screens PUBLIC hermes_ui hermes_gym hermes_map hermes_services PRIVATE hermes_warnings)
+target_link_libraries(hermes_proof_screens PUBLIC hermes_run PRIVATE hermes_warnings)
 
 qt_add_executable(hermes-proof proof/main.cpp)
 # Sql by name: Qt packages a module's plugins, here the SQLite driver, only for modules the program itself links.

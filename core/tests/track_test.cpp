@@ -64,3 +64,66 @@ TEST_CASE("the synthetic track is a steady closed loop") {
     CHECK(r.meters / 9999 == Approx(3).margin(1));
     CHECK(metersBetween(track.front(), track.back()) < 20);
 }
+
+namespace {
+/// A straight run north, one fix a second at this speed.
+std::vector<Fix> straight(int seconds, double metersPerSecond, std::int64_t fromMs = 0, double fromMeters = 0) {
+    std::vector<Fix> fixes;
+    for (int i = 0; i <= seconds; ++i) fixes.push_back(at((fromMeters + metersPerSecond * i) / 111'195.08, 0, fromMs + i * 1000));
+    return fixes;
+}
+}  // namespace
+
+TEST_CASE("a paused stretch takes no time, no distance and no line") {
+    auto fixes = straight(10, 3);
+    for (const Fix& fix : straight(10, 3, 11'000, 33)) fixes.push_back(fix);
+    for (const Fix& fix : straight(10, 3, 22'000, 66)) fixes.push_back(fix);
+    const Course whole = course(fixes);
+    CHECK(whole.total.movingMs == 32'000);
+    CHECK(whole.lines.size() == 1);
+    const Course paused = course(fixes, std::vector{Pause{.startMs = 10'000, .endMs = 22'000}});
+    CHECK(paused.total.movingMs == 20'000);
+    CHECK(paused.total.meters == Approx(60).margin(0.1));
+    CHECK(paused.lines.size() == 2);
+    CHECK(course(fixes, std::vector{Pause{.startMs = 10'000}}).total.movingMs == 10'000);
+    CHECK(paused.total.durationMs == 32'000);
+}
+
+TEST_CASE("time without a signal is no running time") {
+    auto fixes = straight(10, 3);
+    for (const Fix& fix : straight(10, 3, 60'000, 180)) fixes.push_back(fix);
+    const Course c = course(fixes);
+    CHECK(c.total.movingMs == 20'000);
+    CHECK(c.lines.size() == 2);
+}
+
+TEST_CASE("a point that is too vague or too far to have run to is skipped") {
+    auto fixes = straight(20, 3);
+    fixes[5].lat += 0.002;
+    fixes[12].lon += 0.0002;
+    fixes[12].accuracy = 60;
+    const Course c = course(fixes);
+    CHECK(c.total.meters == Approx(60).margin(0.1));
+    CHECK(c.total.movingMs == 20'000);
+    CHECK(c.total.fixes == 21);
+}
+
+TEST_CASE("a wrong first point does not spoil the run") {
+    auto fixes = straight(60, 3);
+    fixes[0].lat = 1;
+    CHECK(course(fixes).total.meters > 140);
+}
+
+TEST_CASE("every full kilometre has its time") {
+    auto fixes = straight(400, 2.5);
+    for (const Fix& fix : straight(300, 5, 401'000, 1005)) fixes.push_back(fix);
+    const Course c = course(fixes);
+    const auto km = splits(c);
+    REQUIRE(km.size() == 2);
+    CHECK(km[0] == Approx(400'000).margin(500));
+    CHECK(km[1] == Approx(200'000).margin(500));
+    CHECK(*timeAt(c, 1000) == Approx(400'000).margin(500));
+    CHECK_FALSE(timeAt(c, 9000).has_value());
+    CHECK(*paceNow(c) == Approx(200'000).margin(500));
+    CHECK_FALSE(paceNow(course(straight(30, 0.1))).has_value());
+}

@@ -4,6 +4,7 @@
 #include "hermes/gym/figure.hpp"
 #include "hermes/gym/page.hpp"
 
+#include <functional>
 #include <vector>
 
 namespace hermes {
@@ -19,14 +20,27 @@ namespace hermes::gym {
 
 class Row;
 
-/// The last weeks as bars and every gym day, newest first.
+/// Something for the history that is no gym day, such as a run.
+struct HistoryEntry {
+    QString day;
+    QString detail;
+    QString right;
+    QString rightDetail;
+    QImage picture;
+    /// Makes the page it opens.
+    std::function<Page*(QQuickItem* parent)> open;
+};
+using HistoryEntries = std::vector<HistoryEntry>;
+
+/// The last weeks' sets as bars, and every gym day and other entry, newest first.
 class HistoryPage : public Page {
     Q_OBJECT
 public:
-    HistoryPage(const GymStore& store, QQuickItem* parent);
+    HistoryPage(const GymStore& store, const HistoryEntries& others, QQuickItem* parent);
 
 signals:
     void openDay(const QString& day);
+    void openEntry(const hermes::gym::HistoryEntry& entry);
 
 protected:
     double lay(double width) override;
@@ -49,10 +63,12 @@ private:
 class HistoryScreen : public QQuickItem {
     Q_OBJECT
 public:
-    explicit HistoryScreen(const GymStore& store, QQuickItem* parent = nullptr);
+    /// `others` is asked for the entries that are no gym days, newest first, each time the list is built.
+    explicit HistoryScreen(const GymStore& store, std::function<HistoryEntries()> others = {}, QQuickItem* parent = nullptr);
     Page* page() const { return page_; }
     void rebuild();
     void showDay(const QString& day);
+    void showEntry(const HistoryEntry& entry);
     bool canGoBack() const { return inDay_; }
     void goBack() { rebuild(); }
 
@@ -64,6 +80,7 @@ private:
     void show(Page* page, bool day);
 
     const GymStore& store_;
+    std::function<HistoryEntries()> others_;
     Page* page_ = nullptr;
     bool inDay_ = false;
     ui::Tween* enter_;

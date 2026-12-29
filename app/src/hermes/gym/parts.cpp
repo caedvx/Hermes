@@ -63,6 +63,7 @@ Glyph::Glyph(Sign sign, double side, const QColor& color, QQuickItem* parent) : 
         case Sign::Day: ring(0.5, 0.54, 0.78, 0.74, 0.16); bar(0.5, 0.4, 0.72, 0); bar(0.32, 0.14, 0.2, 90); bar(0.68, 0.14, 0.2, 90); break;
         case Sign::Lines: bar(0.5, 0.24, 0.76, 0); bar(0.5, 0.5, 0.76, 0); bar(0.34, 0.76, 0.44, 0); break;
         case Sign::Route: ring(0.22, 0.78, 0.3, 0.3, 0.15); ring(0.78, 0.22, 0.3, 0.3, 0.15); bar(0.5, 0.5, 0.5, -45); break;
+        case Sign::Aim: ring(0.5, 0.5, 0.62, 0.62, 0.31); bar(0.5, 0.08, 0.2, 90); bar(0.5, 0.92, 0.2, 90); bar(0.08, 0.5, 0.2, 0); bar(0.92, 0.5, 0.2, 0); break;
         case Sign::Streets: ring(0.5, 0.5, 0.82, 0.82, 0.16); bar(0.5, 0.5, 0.78, 90); bar(0.29, 0.42, 0.36, 0); bar(0.71, 0.64, 0.36, 0); break;
     }
 }

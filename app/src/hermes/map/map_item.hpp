@@ -6,8 +6,12 @@
 
 #include <QQuickItem>
 
+#include <QMarginsF>
+
 #include <memory>
+#include <optional>
 #include <span>
+#include <vector>
 
 namespace hermes::map {
 
@@ -20,9 +24,21 @@ public:
 
     void setStyle(MapStyle style);
     void setRoute(std::span<const Fix> fixes);
+    /// The same for a route in several pieces.
+    void setLines(const std::vector<std::vector<Fix>>& lines);
+    /// A dot where the runner is, or none.
+    void setHere(const std::optional<Fix>& here);
+    /// Shows the whole route inside these margins, also after a change of size, until the camera is moved.
+    void fit(const QMarginsF& margins);
     void centerOn(double lat, double lon, double zoom);
+    /// The same place on the screen, without a change of zoom.
+    void lookAt(double lat, double lon);
     void panBy(QPointF px);
     void zoomBy(double factor, QPointF at);
+
+signals:
+    /// A finger moved the map.
+    void moved();
 
 protected:
     QSGNode* updatePaintNode(QSGNode* old, UpdatePaintNodeData*) override;
@@ -37,6 +53,10 @@ private:
     struct Private;
     void open();
     void drawRoute();
+    void drawHere();
+    void applyFit();
+    void aim(double lat, double lon, double zoom);
+    void touched();
 
     std::unique_ptr<Private> d_;
 };

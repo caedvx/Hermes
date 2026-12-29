@@ -88,10 +88,12 @@ void ProofWindow::show(int tab) {
         each.button->setShown(i == tab);
         each.page->setVisible(i == tab);
     }
+    place();
 }
 
-void ProofWindow::setImmersed(bool on) {
-    immersed_ = on;
+void ProofWindow::setImmersed(QQuickItem* page, bool on) {
+    for (Tab& each : tabs_)
+        if (each.page == page) each.immersed = on;
     place();
 }
 
@@ -107,8 +109,9 @@ void ProofWindow::place() {
     // While typing the page gets the tabs' room.
     const std::optional<double> keyboard = keyboardTop(*this);
     const double barTop = height() - safe.bottom() - BAR;
-    const bool bar = !keyboard && !immersed_;
-    const double pageBottom = keyboard.value_or(immersed_ ? height() - safe.bottom() : barTop);
+    const bool immersed = tabs_[static_cast<std::size_t>(shown_)].immersed;
+    const bool bar = !keyboard && !immersed;
+    const double pageBottom = keyboard.value_or(immersed ? height() - safe.bottom() : barTop);
     line_->setVisible(bar);
     line_->setPosition(QPointF(0, barTop));
     line_->setSize(QSizeF(width(), 1));

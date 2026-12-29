@@ -16,7 +16,7 @@ QByteArray styleJson(MapStyle style) {
 
 RouteColors routeColors(MapStyle style) {
     if (style == MapStyle::Night) return {QColor(0xC3, 0x2C, 0x41), QColor(0x0C, 0x0D, 0x0E)};
-    return {QColor(0xD3, 0x40, 0x1F), Qt::white};
+    return {QColor(0xBC, 0x14, 0x2C), Qt::white};
 }
 
 }  // namespace hermes::map

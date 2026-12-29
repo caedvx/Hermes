@@ -27,6 +27,8 @@ inline constexpr std::int64_t GAP_MS = 10'000;
 struct TrackReport {
     double meters = 0;
     std::int64_t durationMs = 0;
+    /// Without pauses and gaps.
+    std::int64_t movingMs = 0;
     std::int64_t longestGapMs = 0;
     int gapsOver10s = 0;
     std::size_t fixes = 0;
@@ -34,8 +36,37 @@ struct TrackReport {
 
 double metersBetween(const Fix& a, const Fix& b);
 
-/// Fixes that are not newer than the one before them are left out.
-TrackReport report(std::span<const Fix> fixes);
+/// A stop the runner asked for; still going on without an end.
+struct Pause {
+    std::int64_t startMs = 0;
+    std::optional<std::int64_t> endMs = {};
+    bool operator==(const Pause&) const = default;
+};
+
+/// How far a run had come after how much running time.
+struct Mark {
+    double meters = 0;
+    std::int64_t movingMs = 0;
+};
+
+/// A run worked out from its fixes. The line breaks at pauses and gaps.
+struct Course {
+    TrackReport total;
+    std::vector<std::vector<Fix>> lines;
+    std::vector<Mark> marks;
+};
+
+/// Fixes that are not newer than the one before them are left out; vague ones and ones nobody could have run to are
+/// counted but not measured.
+Course course(std::span<const Fix> fixes, std::span<const Pause> pauses = {});
+TrackReport report(std::span<const Fix> fixes, std::span<const Pause> pauses = {});
+
+/// The running time when the run had come this far; nothing if it never did.
+std::optional<std::int64_t> timeAt(const Course& course, double meters);
+/// The time each full kilometre took.
+std::vector<std::int64_t> splits(const Course& course);
+/// Milliseconds per kilometre over the last half minute; nothing while hardly moving.
+std::optional<std::int64_t> paceNow(const Course& course);
 
 /// A made-up closed loop in open sea, about 3 m per step.
 std::vector<Fix> syntheticTrack(std::size_t count, std::int64_t stepMs);

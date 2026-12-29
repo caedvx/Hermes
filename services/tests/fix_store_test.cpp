@@ -32,6 +32,27 @@ TEST_CASE("a recording is unfinished until it is finished") {
     CHECK_FALSE(store.unfinished().has_value());
 }
 
+TEST_CASE("runs are listed newest first, with their pauses, until they are deleted") {
+    QTemporaryDir dir;
+    FixStore store(dir.filePath("proof.db"));
+    const std::int64_t first = store.begin(1000);
+    store.append(first, Fix{.timeMs = 1000});
+    store.beginPause(first, 5000);
+    CHECK(store.pauses(first) == std::vector{Pause{.startMs = 5000}});
+    store.endPause(first, 9000);
+    store.beginPause(first, 12'000);
+    CHECK(store.pauses(first) == std::vector{Pause{.startMs = 5000, .endMs = 9000}, Pause{.startMs = 12'000}});
+    store.finish(first);
+    const std::int64_t second = store.begin(2000);
+    CHECK(store.finished() == std::vector{Recording{first, 1000}});
+    store.finish(second);
+    CHECK(store.finished() == std::vector{Recording{second, 2000}, Recording{first, 1000}});
+    store.remove(first);
+    CHECK(store.finished() == std::vector{Recording{second, 2000}});
+    CHECK(store.fixes(first).empty());
+    CHECK(store.pauses(first).empty());
+}
+
 TEST_CASE("a database that cannot be opened is reported") {
     CHECK_THROWS_AS(FixStore("/nonexistent/folder/proof.db"), std::runtime_error);
 }
