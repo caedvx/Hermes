@@ -21,7 +21,7 @@ Only you and your friends see what you share. Every read checks that again, so a
 | `DELETE /v1/comments/:id` | | 204, for its writer and for the session's owner |
 | `GET /v1/boards` | | `{boards: {time, distance, lifted, sessions, self}}`, each `[{who, value}]`, best first, everyone with a value, from what was shared and started in the last 7 days |
 | `GET /v1/challenges` | | `{challenges: [{id, title, measure, start, end, mine, joined, standings: [{who, value}]}]}`: running, coming, and over for less than 7 days; all of yours, and the 5 newest of each friend |
-| `POST /v1/challenges` | `{title, measure, start, end}`; title 1 to 60, `measure` one of the board names, 1 to 92 days long, end in the future | `{id}`; the maker has joined; at most 10 of your own not over yet, else 409 `full` |
+| `POST /v1/challenges` | `{title, measure, start, end}`; title 1 to 60, `measure` one of the board names, 1 to 92 days long, end in the future | `{id}`; the maker has joined; at most 10 of your own not over yet and 40 counting those over for less than 7 days, else 409 `full` |
 | `PUT` / `DELETE /v1/challenges/:id/me` | | 204, join or leave |
 | `DELETE /v1/challenges/:id` | | 204, its maker only |
 | `GET /v1/plans` | | `{plans: [plan]}`: with a time from 6 hours ago on, soonest first, then those without one, newest first; all of yours, and the first 10 of each friend |

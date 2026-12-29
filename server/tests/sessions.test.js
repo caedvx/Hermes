@@ -117,6 +117,34 @@ test('only the owner takes a session back', async () => {
   for (const table of ['shared', 'clap', 'comment']) assert.equal(env.DB.raw.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, 0, table);
 });
 
+test('a uid stays with its account when the session is gone', async () => {
+  const { four } = setup();
+  const { ann, bo, dee } = await four();
+  await ann.ask(`PUT /v1/sessions/${uid(1)}`, session());
+  await ann.ask(`DELETE /v1/sessions/${uid(1)}`);
+  for (const each of [bo, dee]) assert.deepEqual(await each.ask(`PUT /v1/sessions/${uid(1)}`, session()), [409, { error: 'taken' }]);
+  assert.deepEqual((await feed(bo)).sessions, []);
+  assert.deepEqual(await ann.ask(`PUT /v1/sessions/${uid(1)}`, session()), done);
+  await ann.ask('DELETE /v1/account');
+  assert.deepEqual(await bo.ask(`PUT /v1/sessions/${uid(1)}`, session()), done);
+});
+
+test('sixty comments an hour, five hundred on a session', async () => {
+  const { env, four } = setup();
+  const { ann, bo } = await four();
+  const path = `POST /v1/sessions/${uid(1)}/comments`;
+  await ann.ask(`PUT /v1/sessions/${uid(1)}`, session());
+  const all = await Promise.all(Array.from({ length: 65 }, (_, i) => bo.ask(path, { text: `n${i}` })));
+  assert.equal(all.filter(([status]) => status === 200).length, 60);
+  assert.deepEqual(await bo.ask(path, { text: 'more' }), [429, { error: 'wait' }]);
+  assert.equal((await ann.ask(path, { text: 'mine' }))[0], 200);
+  const add = env.DB.raw.prepare('INSERT INTO comment(uid, account, text, at) VALUES(?, ?, ?, 0)');
+  for (let i = 61; i < 499; i++) add.run(uid(1), ann.id, 'x');
+  assert.equal((await bo.ask(path, { text: 'last' }, NOW + HOUR))[0], 200);
+  assert.deepEqual(await ann.ask(path, { text: 'over' }, NOW + HOUR), [409, { error: 'full' }]);
+  assert.equal((await bo.ask(path, { text: 'last' }, NOW + HOUR))[0], 200);
+});
+
 test('a clap counts once and can be taken back', async () => {
   const { four } = setup();
   const { ann, bo } = await four();

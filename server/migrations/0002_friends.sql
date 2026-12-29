@@ -1,5 +1,5 @@
 ALTER TABLE account ADD COLUMN name TEXT NOT NULL DEFAULT '';
--- What a friend types in, made when it is first asked for.
+-- What a friend types in, made when it is first asked for after a name was chosen.
 ALTER TABLE account ADD COLUMN code TEXT;
 CREATE UNIQUE INDEX account_code ON account(code);
 -- Two rows for every pair.
@@ -23,7 +23,14 @@ CREATE TABLE shared (
   grams INTEGER NOT NULL,
   detail TEXT NOT NULL
 );
-CREATE INDEX shared_account ON shared(account, start, uid);
+-- Sums and the order of the feed come from the index alone.
+CREATE INDEX shared_account ON shared(account, start, uid, active, meters, grams);
+-- Whose a uid is, also after the session was withdrawn.
+CREATE TABLE owned (
+  uid TEXT PRIMARY KEY,
+  account INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE
+) WITHOUT ROWID;
+CREATE INDEX owned_account ON owned(account);
 CREATE TABLE clap (
   uid TEXT NOT NULL REFERENCES shared(uid) ON DELETE CASCADE,
   account INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
@@ -38,7 +45,7 @@ CREATE TABLE comment (
   text TEXT NOT NULL,
   at INTEGER NOT NULL
 );
-CREATE INDEX comment_uid ON comment(uid);
+CREATE INDEX comment_uid ON comment(uid, account, at);
 CREATE INDEX comment_account ON comment(account);
 CREATE TABLE challenge (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

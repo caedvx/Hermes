@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { DAY, HOUR, MINUTE, amount, circle, fields, flag, gone, list, near, no, number, say, sport, text, whole } from './common.js';
+import { DAY, HOUR, MINUTE, allow, amount, circle, fields, flag, gone, list, near, no, number, say, sport, text, whole } from './common.js';
 
-const PAGE = 20, KEPT = 1000, COMMENTS = 200;
+const PAGE = 20, KEPT = 1000, COMMENTS = 200, COMMENTS_EACH = 500, COMMENTS_AN_HOUR = 60;
 const TWICE = 10 * MINUTE;
 const isUid = uid => /^[\w-]{16,64}$/.test(uid);
 
@@ -30,11 +30,12 @@ async function feed({ db, who, url }) {
   const before = asked === null ? Number.MAX_SAFE_INTEGER : Number(asked);
   // The newest few of each friend are enough, however much they have shared. Reactions count when their writer is a
   // friend of the asker and still one of the owner.
-  const seen = `c.uid = s.uid AND c.account IN ${circle('?1')} AND ${near('s.account', 'c.account')}`;
+  const reactions = table => `(SELECT COUNT(*) FROM ${circle('?1')} AS near CROSS JOIN ${table} c ON c.uid = s.uid AND c.account = near.id
+    WHERE ${near('s.account', 'near.id')})`;
   const { results } = await db.prepare(
-    `SELECT s.*, who.name, (SELECT COUNT(*) FROM clap c WHERE ${seen}) AS claps,
+    `SELECT s.*, who.name, ${reactions('clap')} AS claps,
        EXISTS (SELECT 1 FROM clap c WHERE c.uid = s.uid AND c.account = ?1) AS clapped,
-       (SELECT COUNT(*) FROM comment c WHERE ${seen}) AS comments
+       ${reactions('comment')} AS comments
      FROM (SELECT shared.uid, shared.start FROM ${circle('?1')} AS near CROSS JOIN shared ON shared.uid IN
          (SELECT uid FROM shared WHERE account = near.id AND start < ?2 ORDER BY start DESC, uid DESC LIMIT ${PAGE + 1})
        ORDER BY shared.start DESC, shared.uid DESC LIMIT ${PAGE + 1}) AS page
@@ -55,9 +56,11 @@ async function share({ db, who, body, now }, uid) {
   if (!isUid(uid) || body.start > now + DAY) return no(400, 'body');
   if (!who.name) return no(403, 'name');
   const { cardio, sport, start, active, meters, climb, sets, grams, ...detail } = body;
-  const [mine] = await db.batch([
+  const [, mine] = await db.batch([
+    db.prepare('INSERT OR IGNORE INTO owned(uid, account) VALUES(?, ?)').bind(uid, who.id),
     db.prepare(
-      `INSERT INTO shared(uid, account, cardio, sport, start, active, meters, climb, sets, grams, detail) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO shared(uid, account, cardio, sport, start, active, meters, climb, sets, grams, detail)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 WHERE EXISTS (SELECT 1 FROM owned WHERE uid = ?1 AND account = ?2)
        ON CONFLICT(uid) DO UPDATE SET cardio = excluded.cardio, sport = excluded.sport, start = excluded.start, active = excluded.active,
          meters = excluded.meters, climb = excluded.climb, sets = excluded.sets, grams = excluded.grams, detail = excluded.detail
        WHERE account = excluded.account RETURNING uid`)
@@ -99,15 +102,17 @@ async function comments({ db, who }, uid) {
 
 async function comment({ db, who, body, now }, uid) {
   if (!(await owner(db, who, uid))) return gone();
+  if (!(await allow(db, `talk ${who.id}`, HOUR, COMMENTS_AN_HOUR, now))) return no(429, 'wait');
   // A phone that lost the answer sends it again.
   const same = 'uid = ?1 AND account = ?2 AND text = ?3 AND at > ?4';
   const values = [uid, who.id, body.text, now - TWICE];
   const [, kept] = await db.batch([
     db.prepare(`INSERT INTO comment(uid, account, text, at) SELECT uid, ?2, ?3, ?5 FROM shared
-      WHERE uid = ?1 AND NOT EXISTS (SELECT 1 FROM comment WHERE ${same})`).bind(...values, now),
+      WHERE uid = ?1 AND NOT EXISTS (SELECT 1 FROM comment WHERE ${same})
+        AND (SELECT COUNT(*) FROM comment WHERE uid = ?1) < ${COMMENTS_EACH}`).bind(...values, now),
     db.prepare(`SELECT id, at FROM comment WHERE ${same} ORDER BY id DESC LIMIT 1`).bind(...values),
   ]);
-  return kept.results.length ? say(200, kept.results[0]) : gone();
+  return kept.results.length ? say(200, kept.results[0]) : no(409, 'full');
 }
 
 async function uncomment({ db, who }, id) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { most, read } from '../src/coach.js';
 import { EVIDENCE } from '../src/evidence.js';
-import { readEmail, tidy } from '../src/worker.js';
+import { handle, readEmail, tidy } from '../src/worker.js';
 import { DAY, MINUTE, NOW, setup } from './setup.js';
 
 const question = { log: 'Today is 2026-12-28.', turns: [{ mine: true, text: 'What now?' }] };
@@ -208,4 +208,26 @@ test('signing in and everything else are counted apart', async () => {
   const busy = setup({ LIMIT_MEMBERS: { limit: async () => ({ success: false }) } });
   const token = await busy.signIn();
   assert.equal((await busy.call('GET /v1/me', { token })).status, 429);
+});
+
+test('an account has its own limit, whatever address it asks from', async () => {
+  const keys = [];
+  const { call, signIn } = setup({ LIMIT_ACCOUNT: { limit: async ({ key }) => ({ success: keys.push(key) <= 2 }) } });
+  const token = await signIn();
+  assert.equal((await call('GET /v1/me')).status, 401);
+  for (const route of ['GET /v1/me', 'GET /v1/feed']) assert.equal((await call(route, { token })).status, 200);
+  for (const route of ['GET /v1/me', 'POST /v1/coach', 'DELETE /v1/account'])
+    assert.deepEqual(await call(route, { token }), { status: 429, body: { error: 'wait' } });
+  assert.deepEqual(keys, Array(5).fill('1'));
+});
+
+test('a body without a length is read no further than it may be long', async () => {
+  const { env } = setup();
+  let sent = 0;
+  const long = new ReadableStream({ pull(to) { sent += 10_000; to.enqueue(new Uint8Array(10_000).fill(32)); if (sent === 2_000_000) to.close(); } });
+  const post = body => handle(new Request('https://x/v1/code', { method: 'POST', body, duplex: 'half' }), env, NOW);
+  assert.equal((await post(long)).status, 400);
+  assert.ok(sent < 400_000);
+  const [one, two] = [new TextEncoder().encode('{"email":"a@exam'), new TextEncoder().encode('ple.com"}')];
+  assert.equal((await post(new ReadableStream({ start(to) { to.enqueue(one); to.enqueue(two); to.close(); } }))).status, 204);
 });

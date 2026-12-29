@@ -123,9 +123,47 @@ test('challenges that do not read are refused', async () => {
     assert.deepEqual(await ann.ask('POST /v1/challenges', challenge(extra)), body, JSON.stringify(extra));
   // The days the clocks change.
   for (const length of [23 * HOUR, 92 * DAY + HOUR]) assert.equal((await ann.ask('POST /v1/challenges', challenge({ start: NOW, end: NOW + length })))[0], 200);
-  for (let i = 2; i < 50; i++) assert.equal((await ann.ask('POST /v1/challenges', challenge({ title: `n${i}` })))[0], 200);
+  for (let i = 2; i < 10; i++) assert.equal((await ann.ask('POST /v1/challenges', challenge({ title: `n${i}` })))[0], 200);
   assert.deepEqual(await ann.ask('POST /v1/challenges', challenge({ title: 'One more' })), [409, { error: 'full' }]);
   assert.equal((await ann.ask('POST /v1/challenges', challenge({ title: 'n2' })))[0], 200);
+  // Those that are over make room.
+  assert.equal((await ann.ask('POST /v1/challenges', challenge({ title: 'One more', end: NOW + 20 * DAY }), NOW + 6 * DAY))[0], 200);
+});
+
+test('all of the own are listed, and of each friend the newest 5 challenges and the first 10 plans', async () => {
+  const { four } = setup();
+  const { ann, bo, cy } = await four();
+  await ann.ask('POST /v1/challenges', challenge({ title: 'Ann' }));
+  await ann.ask('POST /v1/plans', plan({ title: 'Ann', at: null }));
+  for (const each of [bo, cy]) for (let i = 0; i < 10; i++) await each.ask('POST /v1/challenges', challenge({ title: `${each.who.name} ${i}`, end: NOW + (20 - i) * DAY }));
+  for (let i = 0; i < 8; i++) await bo.ask('POST /v1/plans', plan({ title: `Bo ${i}`, at: NOW + (20 - i) * DAY }));
+  for (let i = 8; i < 12; i++) await bo.ask('POST /v1/plans', plan({ title: `Bo ${i}`, at: null }));
+  const titles = async (person, what) => (await person.ask(`GET /v1/${what}`))[1][what].map(each => each.title);
+  const names = (name, ...numbers) => numbers.map(i => `${name} ${i}`);
+  assert.deepEqual((await titles(ann, 'challenges')).sort(), ['Ann', ...names('Bo', 5, 6, 7, 8, 9)]);
+  assert.deepEqual((await titles(bo, 'challenges')).sort(), ['Ann', ...names('Bo', 0, 1, 2, 3, 4, 5, 6, 7, 8, 9), ...names('Cy', 5, 6, 7, 8, 9)]);
+  assert.deepEqual(await titles(ann, 'plans'), [...names('Bo', 7, 6, 5, 4, 3, 2, 1, 0, 11, 10), 'Ann']);
+  assert.equal((await titles(bo, 'plans')).length, 13);
+});
+
+test('challenges with overlapping days are each counted by their own', async () => {
+  const { four } = setup();
+  const { ann, bo } = await four();
+  // An hour on every day from 40 days ago to now, 1 km each.
+  for (let i = 0; i <= 40; i++) await share(ann, { start: NOW - i * DAY, active: HOUR, meters: 1000.1 });
+  const want = { a: 5, b: 9, c: 1, d: 3 };
+  await bo.ask('POST /v1/challenges', challenge({ title: 'a', measure: 'sessions', start: NOW - 5 * DAY, end: NOW }), NOW - DAY);
+  await bo.ask('POST /v1/challenges', challenge({ title: 'b', measure: 'sessions', start: NOW - 8 * DAY }));
+  await bo.ask('POST /v1/challenges', challenge({ title: 'c', measure: 'sessions', start: NOW }));
+  await bo.ask('POST /v1/challenges', challenge({ title: 'd', measure: 'distance', start: NOW - 2 * DAY }));
+  // 9 hours; the 28 hours before give 14 in 14 days.
+  await bo.ask('POST /v1/challenges', challenge({ title: 'e', measure: 'self', start: NOW - 8 * DAY }));
+  const all = (await bo.ask('GET /v1/challenges'))[1].challenges;
+  for (const { id } of all) await ann.ask(`PUT /v1/challenges/${id}/me`);
+  const got = Object.fromEntries((await bo.ask('GET /v1/challenges'))[1].challenges.map(each => [each.title, each.standings]));
+  assert.deepEqual(got, {
+    a: rows([ann, want.a], [bo, 0]), b: rows([ann, want.b], [bo, 0]), c: rows([ann, want.c], [bo, 0]),
+    d: rows([ann, 3000.3], [bo, 0]), e: rows([ann, 100 * 9 / 14], [bo, 0]) });
 });
 
 test('a plan: made, joined, left, deleted', async () => {
@@ -215,7 +253,7 @@ test('no request reads a whole table', async () => {
     'DELETE /v1/challenges/1', 'PUT /v1/plans/1/me', 'DELETE /v1/plans/1/me', 'DELETE /v1/plans/1', `DELETE /v1/sessions/${uid(900)}`, `DELETE /v1/friends/${bo.id}`])
     assert.ok((await ann.ask(route))[0] < 300, route);
   // Steps through a result put together before are fine; these are the names those go by.
-  const small = /^SCAN (page|shown|near|CONSTANT ROW|2-ROW VALUES CLAUSE|\(subquery-\d+\)|column\w*)/;
+  const small = /^SCAN (person|piece|page|shown|near|CONSTANT ROW|2-ROW VALUES CLAUSE|\(subquery-\d+\)|column\w*)/;
   for (const sql of env.DB.asked) {
     const steps = env.DB.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map(row => row.detail);
     assert.deepEqual(steps.filter(step => step.startsWith('SCAN') && !small.test(step)), [], sql);

@@ -92,6 +92,14 @@ async function whoIs(request, env, now) {
   return { id: row.id, email: row.email, premium: row.premium_until > now, name: row.name, code: row.code, session: hash };
 }
 
+/** Who asks, or the answer to give instead. */
+async function enter(request, env, now) {
+  const who = await whoIs(request, env, now);
+  if (!who) return { refusal: no(401, 'session') };
+  const { success } = await env.LIMIT_ACCOUNT.limit({ key: String(who.id) });
+  return success ? { who } : { refusal: no(429, 'wait') };
+}
+
 /** Adds to what an account has spent this month; false, and nothing added, when that would pass the limit. */
 async function spend(db, account, micros, limit, now) {
   const row = await db.prepare(
@@ -129,8 +137,8 @@ const members = [...friends.routes, ...sessions.routes, ...together.routes].map(
 async function askMembers(route, request, url, env, now) {
   const found = members.find(each => each.path.test(route));
   if (!found) return no(404, 'route');
-  const who = await whoIs(request, env, now);
-  if (!who) return no(401, 'session');
+  const { who, refusal } = await enter(request, env, now);
+  if (refusal) return refusal;
   const body = found.read?.(await readBody(request, SHARED_BYTES));
   if (found.read && body === undefined) return no(400, 'body');
   return found.answer({ db: env.DB, who, body, now, url }, ...route.match(found.path).slice(1));
@@ -148,8 +156,8 @@ export async function handle(request, env, now = Date.now(), fetcher = fetch) {
 
   const known = ['DELETE /v1/session', 'DELETE /v1/account', 'POST /v1/coach'];
   if (!known.includes(route)) return askMembers(route, request, url, env, now);
-  const who = await whoIs(request, env, now);
-  if (!who) return no(401, 'session');
+  const { who, refusal } = await enter(request, env, now);
+  if (refusal) return refusal;
   if (route === 'POST /v1/coach') return askCoach(await readBody(request, BYTES), who, env, now, fetcher);
   if (route === 'DELETE /v1/session') {
     await env.DB.prepare('DELETE FROM session WHERE hash = ?').bind(who.session).run();
@@ -158,7 +166,7 @@ export async function handle(request, env, now = Date.now(), fetcher = fetch) {
       env.DB.prepare('DELETE FROM session WHERE account = ?').bind(who.id),
       env.DB.prepare('DELETE FROM spending WHERE account = ?').bind(who.id),
       env.DB.prepare('DELETE FROM code WHERE email = ?').bind(who.email),
-      env.DB.prepare('DELETE FROM tally WHERE what = ?').bind(`join ${who.id}`),
+      env.DB.prepare('DELETE FROM tally WHERE what IN (?, ?)').bind(`join ${who.id}`, `talk ${who.id}`),
       // Everything shared, written, made and joined refers to the account and goes with it.
       env.DB.prepare('DELETE FROM account WHERE id = ?').bind(who.id),
     ]);

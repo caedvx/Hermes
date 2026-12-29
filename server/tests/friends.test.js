@@ -32,12 +32,16 @@ test('everything needs a session', async () => {
     assert.deepEqual(await call(route), { status: 404, body: error('route') }, route);
 });
 
-test('someone new has no name and a code that stays', async () => {
-  const { call, signIn } = setup();
+test('someone new has no name and no code, and with a name a code that stays', async () => {
+  const { env, call, signIn } = setup();
   const token = await signIn();
+  assert.deepEqual((await call('GET /v1/me', { token })).body, { email: 'a@example.com', premium: false, id: 1, name: '', code: '' });
+  assert.deepEqual(await call('POST /v1/me/code', { token }), { status: 403, body: error('name') });
+  assert.equal(env.DB.raw.prepare('SELECT code FROM account').get().code, null);
+  await call('PUT /v1/me', { token, body: { name: 'Ann' } });
   const { body } = await call('GET /v1/me', { token });
   assert.match(body.code, /^[ACDEFGHJKMNPQRTUVWXY34679]{8}$/);
-  assert.deepEqual(body, { email: 'a@example.com', premium: false, id: 1, name: '', code: body.code });
+  assert.deepEqual(body, { email: 'a@example.com', premium: false, id: 1, name: 'Ann', code: body.code });
   assert.equal((await call('GET /v1/me', { token })).body.code, body.code);
 });
 
@@ -110,7 +114,8 @@ test('a hundred friends are the most, for either side', async () => {
   assert.equal((await ann.ask('POST /v1/friends', { code: bo.code }))[0], 200);
   assert.deepEqual(await cy.ask('GET /v1/friends'), [200, { friends: [] }]);
   await ann.ask(`DELETE /v1/friends/${bo.id}`);
-  assert.equal((await cy.ask('POST /v1/friends', { code: ann.code }))[0], 200);
+  const [, { code }] = await ann.ask('GET /v1/me');
+  assert.equal((await cy.ask('POST /v1/friends', { code }))[0], 200);
 });
 
 test('parting works both ways, and strangers look like nobody', async () => {
@@ -121,6 +126,22 @@ test('parting works both ways, and strangers look like nobody', async () => {
   assert.deepEqual(await bo.ask(`DELETE /v1/friends/${ann.id}`), [404, error('gone')]);
   assert.deepEqual(await ann.ask('GET /v1/friends'), [200, { friends: [] }]);
   assert.deepEqual(await bo.ask('GET /v1/friends'), [200, { friends: [cy.who] }]);
+});
+
+test('a removed friend does not come back with the old code', async () => {
+  const { four } = setup();
+  const { ann, bo, cy } = await four();
+  const code = async person => (await person.ask('GET /v1/me'))[1].code;
+  await ann.ask(`DELETE /v1/friends/${cy.id}`);
+  assert.equal(await code(ann), ann.code);
+  await ann.ask(`DELETE /v1/friends/${bo.id}`);
+  const fresh = await code(ann);
+  assert.match(fresh, /^\w{8}$/);
+  assert.notEqual(fresh, ann.code);
+  assert.deepEqual(await bo.ask('POST /v1/friends', { code: ann.code }), [404, error('code')]);
+  assert.equal(await code(bo), bo.code);
+  await ann.ask(`DELETE /v1/friends/${bo.id}`);
+  assert.equal(await code(ann), fresh);
 });
 
 test('a deleted account leaves nothing behind in any table', async () => {
@@ -148,12 +169,13 @@ test('a deleted account leaves nothing behind in any table', async () => {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name);
     const people = columns.filter(name => ['account', 'friend'].includes(name));
     if (table === 'account') people.push('id');
-    const where = [...people.map(name => `${name} = ${ann.id}`), ...(table === 'tally' ? [`what = 'join ${ann.id}'`] : [])];
+    const where = [...people.map(name => `${name} = ${ann.id}`), ...(table === 'tally' ? [`what IN ('join ${ann.id}', 'talk ${ann.id}')`] : [])];
     return where.length && db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE ${where.join(' OR ')}`).get().n ? [table] : [];
   });
-  assert.deepEqual(theirs().sort(), ['account', 'challenge', 'clap', 'comment', 'friend', 'going', 'member', 'plan', 'session', 'shared', 'spending', 'tally']);
+  assert.deepEqual(theirs().sort(), ['account', 'challenge', 'clap', 'comment', 'friend', 'going', 'member', 'owned', 'plan', 'session', 'shared', 'spending', 'tally']);
   assert.equal((await ann.ask('DELETE /v1/account'))[0], 204);
   assert.deepEqual(theirs(), []);
+  assert.equal(db.prepare(`SELECT COUNT(*) n FROM tally WHERE what LIKE 'talk %'`).get().n, 2);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
   const left = table => db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n;
   assert.deepEqual(['shared', 'clap', 'comment', 'challenge', 'member', 'plan', 'going'].map(left), [1, 2, 2, 1, 2, 1, 2]);

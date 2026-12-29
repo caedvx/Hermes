@@ -2,7 +2,9 @@
 import { DAY, HOUR, amount, circle, fields, flag, gone, list, near, no, number, oneOf, say, sport, text, whole } from './common.js';
 
 const WEEK = 7 * DAY, BEFORE = 28 * DAY, STILL_SHOWN = 6 * HOUR;
-const LISTED = 100, CHALLENGES_EACH = 50, PLANS_EACH = 100;
+const PLANS_EACH = 100, PLANS_SHOWN = 10, CHALLENGES_LIVE = 10, CHALLENGES_SHOWN = 5;
+// With those of the last week, so that short ones cannot pile up.
+const CHALLENGES_EACH = 40;
 
 /**
  * Percent of the own usual: 100 * active / (usual * days / 28), at most 300. `usual` is the active time of the 28 days
@@ -19,13 +21,11 @@ const MEASURES = {
   self: (row, days) => self(row.active, row.before, days),
 };
 
-/** SQL: what everyone did from `start` on, and their active time before it. */
-const sums = start => `
-  COALESCE(SUM(s.active) FILTER (WHERE s.start >= ${start}), 0) AS active,
-  COALESCE(SUM(s.meters) FILTER (WHERE s.start >= ${start}), 0) AS meters,
-  COALESCE(SUM(s.grams) FILTER (WHERE s.start >= ${start}), 0) AS grams,
-  COUNT(s.uid) FILTER (WHERE s.start >= ${start}) AS sessions,
-  COALESCE(SUM(s.active) FILTER (WHERE s.start < ${start}), 0) AS before`;
+/** SQL: the ids of all of the asker's own that are `shown`, and of the first few of each friend. */
+const listed = (table, shown, order, most) => `(
+  SELECT id FROM ${table} WHERE account = ?1 AND ${shown} UNION ALL
+  SELECT ${table}.id FROM friend CROSS JOIN ${table} ON ${table}.id IN
+    (SELECT id FROM ${table} WHERE account = friend.friend AND ${shown} ORDER BY ${order} LIMIT ${most}) WHERE friend.account = ?1)`;
 
 const ranked = (rows, measure, days) => rows
   .map(row => ({ who: { id: row.id, name: row.name }, value: MEASURES[measure](row, days) }))
@@ -33,40 +33,83 @@ const ranked = (rows, measure, days) => rows
 
 async function boards({ db, who, now }) {
   const { results } = await db.prepare(
-    `SELECT who.id, who.name, ${sums('?2')} FROM account who JOIN shared s ON s.account = who.id AND s.start >= ?3 AND s.start <= ?4
+    `SELECT who.id, who.name,
+       COALESCE(SUM(s.active) FILTER (WHERE s.start >= ?2), 0) AS active, COALESCE(SUM(s.meters) FILTER (WHERE s.start >= ?2), 0) AS meters,
+       COALESCE(SUM(s.grams) FILTER (WHERE s.start >= ?2), 0) AS grams, COUNT(*) FILTER (WHERE s.start >= ?2) AS sessions,
+       COALESCE(SUM(s.active) FILTER (WHERE s.start < ?2), 0) AS before
+     FROM account who JOIN shared s ON s.account = who.id AND s.start >= ?3 AND s.start <= ?4
      WHERE who.id IN ${circle('?1')} GROUP BY who.id`).bind(who.id, now - WEEK, now - WEEK - BEFORE, now).all();
   return say(200, { boards: Object.fromEntries(Object.keys(MEASURES).map(measure =>
     [measure, ranked(results, measure, 7).filter(each => each.value > 0)])) });
 }
 
+/**
+ * Adds up what each of `people` did, reading every session once however many challenges it counts in: the time is cut
+ * where a challenge or the four weeks before one start or end, and each piece is summed. Gives, for a person, the sums
+ * between two of those moments.
+ */
+async function sumsOf(db, people, moments, now) {
+  const cuts = [...new Set(moments)].sort((a, b) => a - b);
+  const pieces = cuts.slice(0, -1).map((from, i) => [from, Math.min(cuts[i + 1], now + 1)]).filter(([from]) => from <= now);
+  const at = new Map(cuts.map((moment, i) => [moment, i]));
+  const { results } = await db.prepare(
+    `SELECT person.value AS id, piece.value ->> 0 AS start, SUM(s.active) AS active, SUM(s.meters) AS meters, SUM(s.grams) AS grams, COUNT(*) AS sessions
+     FROM json_each(?1) AS person CROSS JOIN json_each(?2) AS piece
+     CROSS JOIN shared s ON s.account = person.value AND s.start >= piece.value ->> 0 AND s.start < piece.value ->> 1
+     GROUP BY person.value, piece.key`).bind(JSON.stringify(people), JSON.stringify(pieces)).all();
+  const upTo = new Map();
+  for (const [id, rows] of Map.groupBy(results, row => row.id)) {
+    const found = new Map(rows.map(row => [at.get(row.start), row]));
+    const running = [{ active: 0, meters: 0, grams: 0, sessions: 0 }];
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const last = running[i], more = found.get(i);
+      running.push(more ? { active: last.active + more.active, meters: last.meters + more.meters, grams: last.grams + more.grams,
+        sessions: last.sessions + more.sessions } : last);
+    }
+    upTo.set(id, running);
+  }
+  return (id, from, to) => {
+    const running = upTo.get(id);
+    if (!running) return { active: 0, meters: 0, grams: 0, sessions: 0 };
+    const one = running[at.get(from)], two = running[at.get(to)];
+    // Taking sums from each other leaves crumbs far below a millimetre.
+    return { active: two.active - one.active, meters: Math.round((two.meters - one.meters) * 1000) / 1000, grams: two.grams - one.grams,
+      sessions: two.sessions - one.sessions };
+  };
+}
+
 async function challenges({ db, who, now }) {
-  const shown = `SELECT * FROM challenge WHERE account IN ${circle('?1')} AND until > ?2
-    ORDER BY CASE WHEN until <= ?3 THEN 2 ELSE start > ?3 END, CASE WHEN until <= ?3 THEN -until WHEN start > ?3 THEN start ELSE until END, id
-    LIMIT ${LISTED}`;
-  const values = [who.id, now - WEEK, now];
-  const [all, standings] = await db.batch([
-    db.prepare(`SELECT shown.*, EXISTS (SELECT 1 FROM member WHERE challenge = shown.id AND account = ?1) AS joined FROM (${shown}) AS shown`)
-      .bind(...values),
+  const shown = listed('challenge', 'until > ?2', 'id DESC', CHALLENGES_SHOWN);
+  const values = [who.id, now - WEEK];
+  const [{ results: all }, { results: members }] = await db.batch([
     db.prepare(
-      `SELECT shown.id AS challenge, who.id, who.name, ${sums('shown.start')}
-       FROM (${shown}) AS shown JOIN member ON member.challenge = shown.id JOIN account who ON who.id = member.account
-       LEFT JOIN shared s ON s.account = who.id AND s.start >= shown.start - ${BEFORE} AND s.start < shown.until AND s.start <= ?3
-       WHERE who.id IN ${circle('?1')} AND ${near('shown.account', 'who.id')} GROUP BY shown.id, who.id`).bind(...values),
+      `SELECT * FROM challenge WHERE id IN ${shown} ORDER BY CASE WHEN until <= ?3 THEN 2 ELSE start > ?3 END,
+         CASE WHEN until <= ?3 THEN -until WHEN start > ?3 THEN start ELSE until END, id`).bind(...values, now),
+    db.prepare(
+      `SELECT challenge.id AS challenge, who.id, who.name
+       FROM challenge JOIN member ON member.challenge = challenge.id JOIN account who ON who.id = member.account
+       WHERE challenge.id IN ${shown} AND who.id IN ${circle('?1')} AND ${near('challenge.account', 'who.id')}`).bind(...values),
   ]);
-  const rows = Map.groupBy(standings.results, row => row.challenge);
-  return say(200, { challenges: all.results.map(({ id, account, title, measure, start, until, joined }) => ({
-    id, title, measure, start, end: until, mine: account === who.id, joined: !!joined,
-    standings: ranked(rows.get(id) ?? [], measure, (until - start) / DAY),
-  })) });
+  const usual = each => each.start - BEFORE;
+  const moments = all.flatMap(each => [each.start, each.until, ...(each.measure === 'self' ? [usual(each)] : [])]);
+  const between = await sumsOf(db, [...new Set(members.map(each => each.id))], moments, now);
+  const crowds = Map.groupBy(members, each => each.challenge);
+  return say(200, { challenges: all.map(each => {
+    const { id, account, title, measure, start, until } = each;
+    const crowd = (crowds.get(id) ?? []).map(person => ({
+      ...person, ...between(person.id, start, until), before: measure === 'self' ? between(person.id, usual(each), start).active : 0 }));
+    return { id, title, measure, start, end: until, mine: account === who.id, joined: crowd.some(person => person.id === who.id),
+      standings: ranked(crowd, measure, (until - start) / DAY) };
+  }) });
 }
 
 /** Puts it in once, however often it is sent, with its maker in it. */
-async function make(db, table, crowd, columns, values, most, joins) {
+async function make(db, table, crowd, columns, values, joins, room, limits = []) {
   const same = columns.map((column, i) => `${column} IS ?${i + 1}`).join(' AND ');
   const [, , kept] = await db.batch([
     db.prepare(
       `INSERT INTO ${table}(${columns}) SELECT ${columns.map((_, i) => `?${i + 1}`)}
-       WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE ${same}) AND (SELECT COUNT(*) FROM ${table} WHERE account = ?1) < ${most}`).bind(...values),
+       WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE ${same}) AND ${room}`).bind(...values, ...limits),
     db.prepare(`INSERT OR IGNORE INTO ${crowd}(${table}, account) SELECT id, account FROM ${table} WHERE ${joins} AND ${same}`).bind(...values),
     db.prepare(`SELECT id FROM ${table} WHERE ${same}`).bind(...values),
   ]);
@@ -77,19 +120,20 @@ async function challenge({ db, who, body, now }) {
   const { title, measure, start, end } = body;
   // A day is an hour shorter or longer when the clocks change.
   if (end <= now || end - start < DAY - HOUR || end - start > 92 * DAY + HOUR) return no(400, 'body');
-  return make(db, 'challenge', 'member', ['account', 'title', 'measure', 'start', 'until'], [who.id, title, measure, start, end], CHALLENGES_EACH, 'TRUE');
+  return make(db, 'challenge', 'member', ['account', 'title', 'measure', 'start', 'until'], [who.id, title, measure, start, end], 'TRUE',
+    `(SELECT COUNT(*) FROM challenge WHERE account = ?1 AND until > ?6) < ${CHALLENGES_LIVE}
+     AND (SELECT COUNT(*) FROM challenge WHERE account = ?1 AND until > ?7) < ${CHALLENGES_EACH}`, [now, now - WEEK]);
 }
 
 async function plans({ db, who, now }) {
-  const shown = `SELECT * FROM plan WHERE account IN ${circle('?1')} AND (at IS NULL OR at >= ?2)
-    ORDER BY at IS NULL, at, id DESC LIMIT ${LISTED}`;
+  const shown = listed('plan', '(at IS NULL OR at >= ?2)', 'at IS NULL, at, id DESC', PLANS_SHOWN);
   const values = [who.id, now - STILL_SHOWN];
   const [all, crowd] = await db.batch([
-    db.prepare(`SELECT shown.*, who.name FROM (${shown}) AS shown JOIN account who ON who.id = shown.account
-      ORDER BY shown.at IS NULL, shown.at, shown.id DESC`).bind(...values),
+    db.prepare(`SELECT plan.*, who.name FROM plan JOIN account who ON who.id = plan.account WHERE plan.id IN ${shown}
+      ORDER BY plan.at IS NULL, plan.at, plan.id DESC`).bind(...values),
     db.prepare(
-      `SELECT shown.id AS plan, who.id, who.name FROM (${shown}) AS shown JOIN going ON going.plan = shown.id JOIN account who ON who.id = going.account
-       WHERE who.id IN ${circle('?1')} AND ${near('shown.account', 'who.id')} ORDER BY who.name COLLATE NOCASE, who.id`).bind(...values),
+      `SELECT plan.id AS plan, who.id, who.name FROM plan JOIN going ON going.plan = plan.id JOIN account who ON who.id = going.account
+       WHERE plan.id IN ${shown} AND who.id IN ${circle('?1')} AND ${near('plan.account', 'who.id')} ORDER BY who.name COLLATE NOCASE, who.id`).bind(...values),
   ]);
   const going = Map.groupBy(crowd.results, row => row.plan);
   return say(200, { plans: all.results.map(({ id, account, name, title, at, cardio, sport, meters, exercises }) => {
@@ -101,7 +145,8 @@ async function plans({ db, who, now }) {
 
 const plan = ({ db, who, body: { title, at, cardio, sport, meters, exercises } }) =>
   make(db, 'plan', 'going', ['account', 'title', 'at', 'cardio', 'sport', 'meters', 'exercises'],
-    [who.id, title, at, Number(cardio), sport, meters, JSON.stringify(exercises)], PLANS_EACH, 'at IS NOT NULL');
+    [who.id, title, at, Number(cardio), sport, meters, JSON.stringify(exercises)], 'at IS NOT NULL',
+    `(SELECT COUNT(*) FROM plan WHERE account = ?1) < ${PLANS_EACH}`);
 
 const maker = (db, table, who, id) => db.prepare(`SELECT account AS id FROM ${table} WHERE id = ?2 AND account IN ${circle('?1')}`)
   .bind(who.id, number(id)).first();

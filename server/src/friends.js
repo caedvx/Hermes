@@ -25,7 +25,7 @@ async function giveCode(db, account, value) {
 }
 
 const me = async ({ db, who }) => say(200, {
-  email: who.email, premium: who.premium, id: who.id, name: who.name, code: who.code ?? await giveCode(db, who.id, 'COALESCE(code, ?1)'),
+  email: who.email, premium: who.premium, id: who.id, name: who.name, code: who.name && (who.code ?? await giveCode(db, who.id, 'COALESCE(code, ?1)')),
 });
 
 async function rename({ db, who, body }) {
@@ -33,7 +33,7 @@ async function rename({ db, who, body }) {
   return say(204);
 }
 
-const renew = async ({ db, who }) => say(200, { code: await giveCode(db, who.id, '?1') });
+const renew = async ({ db, who }) => (who.name ? say(200, { code: await giveCode(db, who.id, '?1') }) : no(403, 'name'));
 
 async function friends({ db, who }) {
   const { results } = await db.prepare(
@@ -45,25 +45,33 @@ async function friends({ db, who }) {
 async function befriend({ db, who, body, now }) {
   if (!who.name) return no(403, 'name');
   if (!(await allow(db, `join ${who.id}`, HOUR, TRIES_AN_HOUR, now))) return no(429, 'wait');
-  const friend = await db.prepare('SELECT id, name FROM account WHERE code = ?')
-    .bind(body.code.toUpperCase().replace(/[\s-]/g, '')).first();
+  const code = body.code.toUpperCase().replace(/[\s-]/g, '');
+  const friend = await db.prepare('SELECT id, name FROM account WHERE code = ?').bind(code).first();
   if (!friend) return no(404, 'code');
   if (friend.id === who.id) return no(409, 'self');
-  const [, found] = await db.batch([
+  // The code is looked at again, since it may have been renewed meanwhile to keep the asker out.
+  const [, { results: [pair] }] = await db.batch([
     db.prepare(
       `INSERT OR IGNORE INTO friend(account, friend) SELECT column1, column2 FROM (VALUES (?1, ?2), (?2, ?1))
-       WHERE (SELECT COUNT(*) FROM friend WHERE account = ?1) < ${FRIENDS} AND (SELECT COUNT(*) FROM friend WHERE account = ?2) < ${FRIENDS}`)
-      .bind(who.id, friend.id),
-    db.prepare('SELECT 1 FROM friend WHERE account = ? AND friend = ?').bind(who.id, friend.id),
+       WHERE (SELECT COUNT(*) FROM friend WHERE account = ?1) < ${FRIENDS} AND (SELECT COUNT(*) FROM friend WHERE account = ?2) < ${FRIENDS}
+         AND EXISTS (SELECT 1 FROM account WHERE id = ?2 AND code = ?3)`).bind(who.id, friend.id, code),
+    db.prepare(
+      `SELECT EXISTS (SELECT 1 FROM friend WHERE account = ?1 AND friend = ?2) AS friends,
+         EXISTS (SELECT 1 FROM account WHERE id = ?2 AND code = ?3) AS valid`).bind(who.id, friend.id, code),
   ]);
-  return found.results.length ? say(200, { friend }) : no(409, 'full');
+  if (pair.friends) return say(200, { friend });
+  return pair.valid ? no(409, 'full') : no(404, 'code');
 }
 
 async function part({ db, who }, id) {
-  const row = await db.prepare(
-    'DELETE FROM friend WHERE (account = ?1 AND friend = ?2) OR (account = ?2 AND friend = ?1) RETURNING account')
-    .bind(who.id, number(id)).first();
-  return row ? say(204) : gone();
+  const [, parted] = await db.batch([
+    // The friend knows the present code and could walk back in with it.
+    db.prepare('UPDATE account SET code = ?3 WHERE id = ?1 AND EXISTS (SELECT 1 FROM friend WHERE account = ?1 AND friend = ?2)')
+      .bind(who.id, number(id), eight()),
+    db.prepare('DELETE FROM friend WHERE (account = ?1 AND friend = ?2) OR (account = ?2 AND friend = ?1) RETURNING account')
+      .bind(who.id, number(id)),
+  ]);
+  return parted.results.length ? say(204) : gone();
 }
 
 const name = value => (typeof value === 'string' && value.trim().includes('\n') ? undefined : text(1, 30)(value));

@@ -19,10 +19,19 @@ export async function allow(db, what, span, most, now) {
   return row !== null;
 }
 
+/** At most `most` characters of JSON, never held in full when it is longer. */
 export async function readBody(request, most) {
   // A character takes three bytes at most for each one that `length` counts.
-  if (Number(request.headers.get('Content-Length')) > 3 * most) return null;
-  const text = await request.text();
+  const bytes = 3 * most;
+  if (!request.body || Number(request.headers.get('Content-Length')) > bytes) return null;
+  const parts = [];
+  let size = 0;
+  for await (const part of request.body) {
+    size += part.length;
+    if (size > bytes) return null;
+    parts.push(part);
+  }
+  const text = await new Blob(parts).text();
   if (text.length > most) return null;
   try { return JSON.parse(text); } catch { return null; }
 }

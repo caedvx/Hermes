@@ -48,6 +48,7 @@ export function setup(extra = {}) {
     MICROS_EACH: '500000', MICROS_ALL: '5000000',
     LIMIT: { limit: async () => ({ success: true }) },
     LIMIT_MEMBERS: { limit: async () => ({ success: true }) },
+    LIMIT_ACCOUNT: { limit: async () => ({ success: true }) },
     EMAIL: { send: async mail => void mails.push(mail) },
     ...extra,
   };
