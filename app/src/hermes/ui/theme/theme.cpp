@@ -31,6 +31,7 @@ void useScheme(bool light) {
     Ground = pick(0x0C0D0E, 0xF6F6F5);
     Panel = pick(0x141618, 0xFFFFFF);
     Raised = pick(0x25292C, 0xE6E9E9);
+    Field = pick(0x25292C, 0xFFFFFF);
     Ink = pick(0xF2F3F3, 0x121416);
     Ink2 = pick(0xC3C8CA, 0x3E4549);
     Ink3 = pick(0x969DA1, 0x626A6F);

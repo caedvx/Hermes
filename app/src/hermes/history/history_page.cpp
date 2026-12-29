@@ -21,6 +21,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -247,10 +248,9 @@ void HistoryPage::fill() {
 
 void HistoryPage::showWeek() {
     const QDate now = QDate::fromString(today_, Qt::ISODate);
-    HistoryTotal total = totalOf(sessions_, filter_, now.addDays(-6), now);
-    if (week_) total = totals_[static_cast<std::size_t>(HISTORY_WEEKS - 1 - *week_)];
+    const HistoryTotal& total = totals_[static_cast<std::size_t>(HISTORY_WEEKS - 1 - week_.value_or(0))];
     total_->setText(totalText(filter_, total));
-    span_->setText(week_ ? weekText(mondayOf(now).addDays(-7 * *week_), now) : QStringLiteral("in the last 7 days"));
+    span_->setText(weekText(mondayOf(now).addDays(-7 * week_.value_or(0)), now));
     for (int i = 0; i < HISTORY_WEEKS; ++i) bars_[static_cast<std::size_t>(i)]->setOn(HISTORY_WEEKS - 1 - i == week_.value_or(0));
     placeHead();
 }
@@ -396,6 +396,11 @@ Row* HistoryPage::rowOf(const HistorySession& session) const {
     } else {
         const GymDay& day = days_[session.source];
         QString title = store_.title(session.day);
+        if (title.isEmpty()) {
+            std::set<QString> done;
+            for (const GymDay::Entry& entry : day.entries) done.insert(entry.name.toLower());
+            title = workoutNames(store_, std::move(done));
+        }
         if (title.isEmpty()) {
             title = day.entries.front().name;
             if (const auto more = day.entries.size() - 1) title += QStringLiteral(" +%1").arg(more);

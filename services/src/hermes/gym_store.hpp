@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <optional>
 #include <vector>
 
@@ -183,5 +184,8 @@ private:
 
     QString connection_;
 };
+
+/// The workouts these exercises came from: the one with most of them, then any other of which half was done. Lower-case names in, "Push, Core" out.
+QString workoutNames(const GymStore& gym, std::set<QString> done);
 
 }  // namespace hermes

@@ -90,8 +90,8 @@ TEST_CASE("the bars and the total count time, sets or kilometres") {
     gym.train("2026-12-16", 5, 60);
     gym.runs = {run("2026-12-23", 7'210, 39), run("2026-12-18", 5'180, 30), run("2026-12-15", 10'000, 55)};
     gym.history.rebuild();
-    // Since Friday the 18th: 39 + 50 + 40 + 30 minutes.
-    CHECK(gym.list()->head().mid(0, 3) == QStringList{"History", "2 h 39 min", "in the last 7 days"});
+    // The same as the last bar.
+    CHECK(gym.list()->head().mid(0, 3) == QStringList{"History", "1 h 29 min", "this week"});
     // The week from the 21st: 39 + 50; the one before: 40 + 30 + 60 + 55.
     CHECK(gym.list()->head().contains("1:29"));
     CHECK(gym.list()->head().contains("3:05"));
@@ -99,13 +99,13 @@ TEST_CASE("the bars and the total count time, sets or kilometres") {
     CHECK(gym.list()->head().contains("2 Nov"));
 
     gym.history.page()->press("Gym");
-    CHECK(gym.list()->head().contains("7 sets"));
+    CHECK(gym.list()->head().contains("4 sets"));
     CHECK(gym.list()->head().contains("4"));
     CHECK(gym.list()->head().contains("8"));
     CHECK_FALSE(gym.texts().contains("Run"));
 
     gym.history.page()->press("Cardio");
-    CHECK(gym.list()->head().contains("12.4 km"));
+    CHECK(gym.list()->head().contains("7.2 km"));
     CHECK(gym.list()->head().contains("7.2"));
     CHECK(gym.list()->head().contains("15.2"));
     CHECK(gym.texts().count("Run") == 3);
@@ -162,19 +162,27 @@ TEST_CASE("a tapped week says its total, and the list goes there") {
     while (gym.view()->offset() < 18 * 76 && waited.elapsed() < 3000) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
     CHECK(gym.texts().contains("Run 18"));
     gym.history.page()->press("30");
-    CHECK(gym.list()->head().contains("in the last 7 days"));
+    CHECK(gym.list()->head().contains("this week"));
 }
 
 TEST_CASE("sessions stand under their month with their own title or what was done") {
     Gym gym;
     gym.train("2026-12-22", 2, 20, 1);
     gym.train("2026-12-22", 2, 20, 2);
+    // In no workout any more.
+    const std::int64_t workout = gym.store.workouts().front().id;
+    for (const char* name : {"Barbell Curl", "Dumbbell Curl"}) {
+        const std::int64_t gone = gym.store.addExercise(workout, name);
+        gym.train("2026-12-21", 2, 20, gone);
+        gym.store.remove(workout, gone);
+    }
     gym.train("2026-11-30", 2, 20);
     gym.store.setDetails("2026-11-30", "Leg day with a rather long name that never ends", "");
     gym.runs = {run("2025-12-30", 5'000, 30, "Along the shore")};
     gym.history.rebuild();
     const QStringList texts = gym.texts();
-    CHECK(texts.contains("Barbell Squat +1"));
+    CHECK(texts.contains("My workout"));
+    CHECK(texts.contains("Barbell Curl +1"));
     CHECK(texts.contains("Leg day with a rather long name that never ends"));
     CHECK(texts.contains("Along the shore"));
     CHECK(texts.contains("December"));
@@ -237,7 +245,7 @@ TEST_CASE("a deleted day leaves the list and comes back with undo") {
     CHECK(gym.texts().contains("3 sets"));
     REQUIRE(takeUndo());
     CHECK(gym.texts().contains("4 sets"));
-    CHECK(gym.list()->head().contains("1 h 30 min"));
+    CHECK(gym.list()->head().contains("50 min"));
     gym.history.setParentItem(nullptr);
 }
 

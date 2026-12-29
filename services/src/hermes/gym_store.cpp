@@ -602,4 +602,29 @@ void GymStore::restoreDay(const QString& day) {
     });
 }
 
+QString workoutNames(const GymStore& gym, std::set<QString> done) {
+    QStringList names;
+    auto workouts = gym.workouts();
+    while (!done.empty() && !workouts.empty()) {
+        std::size_t best = 0;
+        std::size_t most = 0;
+        std::size_t size = 0;
+        for (std::size_t i = 0; i < workouts.size(); ++i) {
+            const auto exercises = gym.exercises(workouts[i].id);
+            const auto common = static_cast<std::size_t>(
+                std::ranges::count_if(exercises, [&](const GymExercise& each) { return done.contains(each.name.toLower()); }));
+            if (common > most || (common == most && common > 0 && exercises.size() < size)) {
+                best = i;
+                most = common;
+                size = exercises.size();
+            }
+        }
+        if (most == 0 || (!names.isEmpty() && most * 2 < size)) break;
+        names << workouts[best].name;
+        for (const GymExercise& each : gym.exercises(workouts[best].id)) done.erase(each.name.toLower());
+        workouts.erase(workouts.begin() + static_cast<std::ptrdiff_t>(best));
+    }
+    return names.join(QStringLiteral(", "));
+}
+
 }  // namespace hermes

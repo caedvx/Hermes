@@ -19,7 +19,7 @@ constexpr double HEADING_INSET = 10;
 
 TextField::TextField(QQuickItem* parent)
     : QQuickItem(parent), ground_(new RoundedRect(this)), input_(new QQuickTextInput(this)) {
-    ground_->setColor(colors::Raised);
+    ground_->setColor(colors::Field);
     ground_->setRadius(10);
     ground_->setBorder(colors::Edge, 1);
     input_->setFont(type::text(18, QFont::DemiBold));

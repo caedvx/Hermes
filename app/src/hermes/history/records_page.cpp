@@ -125,6 +125,7 @@ RecordsPage::RecordsPage(const GymStore& store, const CardioRecords& cardio, con
                 day = best.longest->day;
             }
             Row* made = row(each->exercise.name, dayText(day, today), right);
+            made->setRightLow();
             made->setChevron();
             connect(made, &Pressable::clicked, this, [this, id = each->exercise.id] { emit openExercise(id); });
         }

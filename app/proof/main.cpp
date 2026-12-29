@@ -10,9 +10,17 @@
 #include <QGuiApplication>
 #include <QStandardPaths>
 #include <QStyleHints>
+#include <QSurfaceFormat>
 #include <QTimer>
 
 int main(int argc, char** argv) {
+    // Some phones give 16 bits a pixel unless asked, which shows as bands in the soft greys.
+    QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+    format.setRedBufferSize(8);
+    format.setGreenBufferSize(8);
+    format.setBlueBufferSize(8);
+    format.setAlphaBufferSize(8);
+    QSurfaceFormat::setDefaultFormat(format);
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("hermes-proof"));
     hermes::ui::type::loadFonts();
@@ -58,6 +66,11 @@ int main(int argc, char** argv) {
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(folder);
     hermes::proof::App hermes(folder, arguments.isSet(server) ? QUrl(arguments.value(server)) : hermes::Account::home(), arguments.isSet(replay));
+    if (arguments.isSet(scheme)) {
+        // The system says its own once more when the window comes up.
+        QObject::disconnect(hints, nullptr, &hermes, nullptr);
+        hermes.follow(hermes::ui::colors::light() ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark);
+    }
     hermes.window.show(arguments.isSet(tab) ? arguments.value(tab).toInt() : arguments.isSet(replay) ? 1 : 0);
     hermes.window.resize(390, 844);
     hermes.window.QWindow::show();

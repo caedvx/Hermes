@@ -23,7 +23,7 @@ TextArea::TextArea(const QString& hint, int most, QQuickItem* parent)
       ground_(new RoundedRect(this)),
       input_(new QQuickTextEdit(this)),
       hint_(new Text(hint, type::text(17), colors::Ink3, this)) {
-    ground_->setColor(colors::Raised);
+    ground_->setColor(colors::Field);
     ground_->setRadius(12);
     ground_->setBorder(colors::Edge, 1);
     input_->setFont(type::text(17));
