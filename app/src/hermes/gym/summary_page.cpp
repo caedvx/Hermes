@@ -30,7 +30,7 @@ SummaryPage::SummaryPage(const GymStore& store, const QString& day, const QStrin
     figure_ = new Figure(in);
     title_ = new Text(title, type::text(29, QFont::Bold), colors::Ink, in);
 
-    FigureColours colours{{}, {}, figureLook(store)};
+    FigureColours colours{{}, figureLook(store)};
     int sets = 0;
     double lifted = 0;
     double balance = 0;
@@ -41,7 +41,6 @@ SummaryPage::SummaryPage(const GymStore& store, const QString& day, const QStrin
         for (const auto& [number, set] : now) lifted += static_cast<double>(set.grams.value_or(0)) / 1000 * set.reps.value_or(0);
         for (const Muscle muscle : store.muscles(each.id)) {
             colours.sets[muscle] += static_cast<double>(now.size());
-            colours.aimed.insert(muscle);
             balance += (seenFromBehind(muscle) ? 1 : -1) * static_cast<double>(now.size());
         }
         const QString gain = gainText(now, store.lastBefore(day, each.id));

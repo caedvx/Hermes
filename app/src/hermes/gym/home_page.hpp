@@ -37,6 +37,7 @@ signals:
     void openSummary(qint64 workout);
     void newWorkout();
     void openSettings();
+    void ask();
 
 protected:
     double lay(double width) override;
@@ -63,6 +64,7 @@ private:
     std::vector<GymWorkout> workouts_;
     std::vector<GymExercise> exercises_;
     std::map<Muscle, double> week_;
+    /// What the chosen workout trains; their numbers stand out.
     std::set<Muscle> aimed_;
     int index_ = -1;
     /// The exercise under way, once the session began.
@@ -71,6 +73,10 @@ private:
     ui::Picture* glow_;
     ui::Text* title_;
     ui::Text* detail_;
+    /// What the colours stand for, from no sets to plenty.
+    std::vector<ui::RoundedRect*> scale_;
+    ui::Text* least_;
+    ui::Text* most_;
     Key* settings_;
     Figure* figure_;
     QQuickItem* labels_;
@@ -80,6 +86,7 @@ private:
     Key* new_;
     Row* plan_ = nullptr;
     ui::Button* start_;
+    ui::Button* ask_;
 };
 
 }  // namespace hermes::gym

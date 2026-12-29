@@ -83,6 +83,14 @@ HomePage::HomePage(GymStore& store, const QString& day, std::int64_t chosen, QQu
     glow_->setImage(stageLight());
     title_ = new Text(QLocale::c().dayName(date.dayOfWeek()), type::text(29, QFont::Bold), colors::Ink, in);
     detail_ = new Text(QStringLiteral("Sets, last 7 days"), type::text(15), colors::Ink2, in);
+    for (const double sets : {0.0, 2.0, 5.0, 8.0, 10.0}) {
+        auto* step = new RoundedRect(in);
+        step->setColor(muscleColour(sets));
+        step->setRadius(2);
+        scale_.push_back(step);
+    }
+    least_ = new Text(QStringLiteral("0"), type::text(13), colors::Ink3, in);
+    most_ = new Text(QStringLiteral("10+"), type::text(13), colors::Ink3, in);
     settings_ = new Key(Sign::Sliders, false, in);
     settings_->setBare();
     connect(settings_, &Key::struck, this, &HomePage::openSettings);
@@ -108,6 +116,8 @@ HomePage::HomePage(GymStore& store, const QString& day, std::int64_t chosen, QQu
     connect(new_, &Key::struck, this, &HomePage::newWorkout);
     start_ = new Button(QString(), Button::Kind::Primary, in);
     connect(start_, &Pressable::clicked, this, &HomePage::start);
+    ask_ = new Button(QStringLiteral("Ask"), Button::Kind::Neutral, in);
+    connect(ask_, &Pressable::clicked, this, &HomePage::ask);
 
     const auto at = std::ranges::find(workouts_, chosen ? chosen : nextWorkout(store_, day_), &GymWorkout::id);
     choose(at == workouts_.end() ? workouts_.empty() ? -1 : 0 : static_cast<int>(at - workouts_.begin()));
@@ -165,7 +175,7 @@ void HomePage::choose(int index) {
                                       : (begun ? QStringLiteral("Resume %1") : QStringLiteral("Start %1")).arg(named ? workout.name : QStringLiteral("workout")));
         figure_->showBack(behind > before, !first);
     }
-    figure_->setColours({week_, aimed_, figureLook(store_)});
+    figure_->setColours({week_, figureLook(store_)});
     rebuildCallouts();
     relay();
 }
@@ -221,12 +231,25 @@ double HomePage::lay(double width) {
     const double height = std::max(viewHeight(), HEADER + LEAST_STAGE + NAMES + INFO + START + 24);
     title_->setPosition(QPointF(0, 0));
     detail_->setPosition(QPointF(0, title_->implicitHeight() - 2));
+    double x = detail_->implicitWidth() + 18;
+    const double middle = detail_->y() + detail_->implicitHeight() / 2;
+    least_->setPosition(QPointF(x, middle - least_->implicitHeight() / 2));
+    x += least_->implicitWidth() + 6;
+    for (RoundedRect* step : scale_) {
+        step->setPosition(QPointF(x, middle - 4));
+        step->setSize(QSizeF(15, 8));
+        x += 17;
+    }
+    most_->setPosition(QPointF(x + 4, middle - most_->implicitHeight() / 2));
     settings_->setSize(QSizeF(touch::TARGET, touch::TARGET));
     settings_->setPosition(QPointF(width + 14 - touch::TARGET, 0));
 
     double y = height - START;
     start_->setPosition(QPointF(0, y));
-    start_->setSize(QSizeF(width, START));
+    constexpr double ASK = 84;
+    start_->setSize(QSizeF(width - ASK - 10, START));
+    ask_->setPosition(QPointF(width - ASK, y));
+    ask_->setSize(QSizeF(ASK, START));
     if (plan_) {
         y -= INFO + 4;
         plan_->setTitle(planText(width - 26));

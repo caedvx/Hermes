@@ -8,7 +8,6 @@
 #include <QPointer>
 
 #include <map>
-#include <set>
 
 namespace hermes::ui {
 class Tween;
@@ -21,8 +20,6 @@ enum class FigureLook { Sculpted, Flat };
 struct FigureColours {
     /// Sets each muscle did lately.
     std::map<Muscle, double> sets;
-    /// What the chosen workout trains: full colour once it did sets, the rest only a hint.
-    std::set<Muscle> aimed;
     FigureLook look = FigureLook::Sculpted;
 };
 
@@ -31,11 +28,13 @@ inline constexpr int FIGURE_HIGH = 850;
 
 /// How strongly a muscle is coloured after that many sets: 0 for none, 1 from ten sets on.
 double muscleLevel(double sets);
+/// The same as a colour, for a scale beside the figure.
+QColor muscleColour(double sets);
 
 /// The figure turned by `frame` tenths of ten degrees; 0 faces the viewer. Slow enough to belong off the main thread.
 QImage paintFigure(int frame, const FigureColours& colours);
 
-/// A square of the figure round what `aimed` names, with its corners cut; `side` pixels wide.
+/// A square of the figure round the muscles that did sets, with its corners cut; `side` pixels wide.
 QImage figureThumb(const FigureColours& colours, int side);
 
 /// Where a figure let go at `angle` comes to rest: a multiple of 180, helped along by the way the finger went.

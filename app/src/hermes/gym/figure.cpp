@@ -66,6 +66,14 @@ QImage load(const QString& name) {
 
 double muscleLevel(double sets) { return sets <= 0 ? 0 : std::min(1.0, 0.18 + 0.82 * sets / 10); }
 
+QColor muscleColour(double sets) {
+    const double level = muscleLevel(sets);
+    const QColor idle(0x4A, 0x51, 0x56);
+    const auto of = [&](int from, int to) { return static_cast<int>(std::lround(from + (to - from) * level)); };
+    const QColor worked = ui::colors::Accent;
+    return {of(idle.red(), worked.red()), of(idle.green(), worked.green()), of(idle.blue(), worked.blue())};
+}
+
 double restAngle(double angle, int direction) { return std::round((angle + direction * 40) / 180) * 180 + 0.0; }
 
 QImage paintFigure(int frame, const FigureColours& colours) {
@@ -82,8 +90,7 @@ QImage paintFigure(int frame, const FigureColours& colours) {
     for (std::size_t i = 0; i < GROUPS.size(); ++i) {
         const auto found = colours.sets.find(GROUPS[i]);
         const double level = muscleLevel(found == colours.sets.end() ? 0 : found->second);
-        const bool aimed = colours.aimed.contains(GROUPS[i]);
-        group[i + 1] = mix(idle, worked, !aimed ? level * 0.2 : level > 0 ? std::max(0.62, level) : 0.22);
+        group[i + 1] = mix(idle, worked, level);
     }
     std::array<Rgb, 256> piece{};
     for (std::size_t i = 0; i < piece.size(); ++i) piece[i] = group[static_cast<std::size_t>(groups()[i])];
@@ -146,7 +153,7 @@ QImage paintFigure(int frame, const FigureColours& colours) {
 QImage figureThumb(const FigureColours& colours, int side) {
     int behind = 0;
     int legs = 0;
-    for (const Muscle muscle : colours.aimed) {
+    for (const auto& [muscle, sets] : colours.sets) {
         behind += seenFromBehind(muscle) ? 1 : -1;
         const bool leg = muscle == Muscle::Quads || muscle == Muscle::Hamstrings || muscle == Muscle::Calves ||
                          muscle == Muscle::Glutes || muscle == Muscle::Adductors || muscle == Muscle::Abductors;

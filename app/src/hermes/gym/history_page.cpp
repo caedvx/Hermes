@@ -35,10 +35,10 @@ QString setCount(int sets) { return sets == 1 ? QStringLiteral("1 set") : QStrin
 
 /// Shows the thumb for these muscles in `row` as soon as it is painted; each kind is painted once.
 void showThumb(Row* row, const FigureColours& colours) {
-    using Key = std::pair<std::set<Muscle>, FigureLook>;
+    using Key = std::pair<std::map<Muscle, double>, FigureLook>;
     static std::map<Key, QImage> painted;
     static std::map<Key, std::vector<QPointer<Row>>> waiting;
-    const Key key(colours.aimed, colours.look);
+    const Key key(colours.sets, colours.look);
     if (const auto found = painted.find(key); found != painted.end()) return row->setPicture(found->second, THUMB);
     row->setPicture({}, THUMB);
     std::vector<QPointer<Row>>& rows = waiting[key];
@@ -74,14 +74,11 @@ HistoryPage::HistoryPage(const GymStore& store, QQuickItem* parent) : Page(paren
     for (const GymDay& day : days) {
         int sets = 0;
         double lifted = 0;
-        FigureColours colours{{}, {}, figureLook(store)};
+        FigureColours colours{{}, figureLook(store)};
         for (const GymDay::Entry& entry : day.entries) {
             sets += static_cast<int>(entry.sets.size());
             for (const GymSet& set : entry.sets) lifted += static_cast<double>(set.grams.value_or(0)) / 1000 * set.reps.value_or(0);
-            for (const Muscle muscle : store.muscles(store.exercise(entry.name))) {
-                colours.aimed.insert(muscle);
-                colours.sets[muscle] = 6;
-            }
+            for (const Muscle muscle : store.muscles(store.exercise(entry.name))) colours.sets[muscle] = 10;
         }
         const QDate date = QDate::fromString(day.day, Qt::ISODate);
         const auto ago = (date.addDays(1 - date.dayOfWeek()).daysTo(monday)) / 7;

@@ -39,8 +39,8 @@ public:
     void showExercise(std::int64_t workout, std::int64_t exercise);
     void showEdit(std::int64_t workout);
     void showCoach();
-    /// Help itself with premium, else the account.
-    void showHelp();
+    /// Help itself with premium, else the account. Back leads to workout `from`, or the start.
+    void showHelp(std::int64_t from = 0);
     void showSettings();
     /// How the last backup or restore went, shown in the settings.
     void setNotice(const QString& text);
@@ -60,6 +60,7 @@ protected:
 private:
     void show(Page* page, int depth);
     void place();
+    void leaveHelp();
     /// The workout by that number, if it is still in the list.
     std::optional<GymWorkout> find(std::int64_t workout) const;
 
@@ -75,6 +76,7 @@ private:
     std::int64_t chosen_ = 0;
     bool immersed_ = false;
     QString notice_;
+    std::int64_t helpFrom_ = 0;
     ui::Tween* enter_;
     double from_ = 0;
     RestBar* bar_;

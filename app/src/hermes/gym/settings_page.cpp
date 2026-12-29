@@ -34,8 +34,7 @@ public:
         ground_->setGradient(QColor(0x2B, 0x30, 0x33), QColor(0x13, 0x15, 0x17));
         window_->setClip(true);
         figure_->setTurnable(false);
-        figure_->setColours({{{Muscle::Chest, 8}, {Muscle::FrontDelts, 6}, {Muscle::SideDelts, 5}, {Muscle::Abs, 3}},
-                             {Muscle::Chest, Muscle::FrontDelts, Muscle::SideDelts}, look});
+        figure_->setColours({{{Muscle::Chest, 8}, {Muscle::FrontDelts, 6}, {Muscle::SideDelts, 5}, {Muscle::Abs, 3}}, look});
         foot_->setGradient(QColor(0x10, 0x12, 0x13, 0), QColor(0x10, 0x12, 0x13));
         rim_->setRadius(16);
         setOn(false);

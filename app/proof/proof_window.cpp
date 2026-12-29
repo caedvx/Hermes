@@ -60,7 +60,7 @@ private:
 };
 
 ProofWindow::ProofWindow() : line_(new RoundedRect(contentItem())) {
-    setTitle(QStringLiteral("Hermes"));
+    setTitle(qEnvironmentVariable("HERMES_TITLE", QStringLiteral("Hermes")));
     setColor(colors::Ground);
     setFlag(Qt::ExpandedClientAreaHint);
     line_->setColor(colors::Line);

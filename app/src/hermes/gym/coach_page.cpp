@@ -99,7 +99,7 @@ public:
 }  // namespace
 
 AccountPage::AccountPage(Account& account, QQuickItem* parent) : Page(parent), account_(account) {
-    setBack(QStringLiteral("Today"));
+    setBack(QStringLiteral("Back"));
     connect(&account_, &Account::changed, this, [this] {
         rebuild();
         scrollToTop();
@@ -203,7 +203,7 @@ double AccountPage::lay(double width) {
 CoachPage::CoachPage(Coach& coach, const GymStore& store, const QString& day, QQuickItem* parent)
     : Page(parent), coach_(coach), store_(store), day_(day), ground_(new RoundedRect(this)), field_(new TextField(this)),
       send_(new Button(QStringLiteral("Ask"), Button::Kind::Primary, this)) {
-    setBack(QStringLiteral("Today"));
+    setBack(QStringLiteral("Back"));
     setAction(QStringLiteral("Account"));
     ground_->setColor(colors::Ground);
     field_->setSearch(QStringLiteral("Ask anything about training"));

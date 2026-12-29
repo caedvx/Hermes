@@ -391,6 +391,19 @@ TEST_CASE("help needs premium, training needs no account") {
     CHECK_FALSE(gym.screen.page()->texts().contains("What do you need?"));
 }
 
+TEST_CASE("help is one tap from the start, and back leads to where it was opened") {
+    Gym gym;
+    gym.screen.page()->press("Ask");
+    CHECK(gym.screen.page()->texts().contains("Mail me a code"));
+    gym.screen.goBack();
+    CHECK(gym.screen.page()->texts().contains("Monday"));
+    gym.screen.showWorkout(1);
+    gym.screen.page()->press("Ask for changes");
+    gym.screen.goBack();
+    CHECK(gym.screen.page()->texts().contains("My workout"));
+    CHECK(gym.screen.page()->texts().contains("Ask for changes"));
+}
+
 TEST_CASE("a premium account opens help") {
     QTemporaryDir dir;
     QFile file(dir.filePath("account.json"));

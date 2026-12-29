@@ -19,17 +19,14 @@ int redness(const QImage& image, QPoint at) {
 
 }  // namespace
 
-TEST_CASE("a muscle takes on colour with the sets it did, more when the workout is for it") {
+TEST_CASE("a muscle is redder the more sets it did, and nothing else colours it") {
     for (const FigureLook look : {FigureLook::Sculpted, FigureLook::Flat}) {
-        const QImage idle = paintFigure(0, {{}, {}, look});
-        const QImage some = paintFigure(0, {{{Muscle::Chest, 10}}, {}, look});
-        const QImage aimed = paintFigure(0, {{{Muscle::Chest, 10}}, {Muscle::Chest}, look});
-        const QImage waiting = paintFigure(0, {{}, {Muscle::Chest}, look});
-        CHECK(redness(waiting, CHEST) > redness(idle, CHEST));
-        CHECK(redness(aimed, CHEST) > 2 * redness(waiting, CHEST));
-        CHECK(redness(some, CHEST) > redness(idle, CHEST));
-        CHECK(redness(aimed, CHEST) > redness(some, CHEST) + 20);
-        CHECK(aimed.pixelColor(THIGH) == idle.pixelColor(THIGH));
+        const QImage idle = paintFigure(0, {{}, look});
+        const QImage some = paintFigure(0, {{{Muscle::Chest, 3}}, look});
+        const QImage many = paintFigure(0, {{{Muscle::Chest, 10}}, look});
+        CHECK(redness(some, CHEST) > redness(idle, CHEST) + 20);
+        CHECK(redness(many, CHEST) > redness(some, CHEST) + 20);
+        CHECK(many.pixelColor(THIGH) == idle.pixelColor(THIGH));
     }
 }
 
