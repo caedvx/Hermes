@@ -19,6 +19,7 @@ QString problemFor(const Account::Answer& answer) {
     if (error == QLatin1StringView("email")) return QStringLiteral("That is not a mail address.");
     if (error == QLatin1StringView("code")) return QStringLiteral("That code is wrong or too old.");
     if (error == QLatin1StringView("wait")) return QStringLiteral("Too many tries. Wait an hour.");
+    if (error == QLatin1StringView("barred")) return QStringLiteral("This address may not have an account.");
     if (error == QLatin1StringView("closed")) return QStringLiteral("Accounts are not open to everyone yet.");
     return QStringLiteral("The server has a problem right now.");
 }

@@ -8,6 +8,7 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <utility>
 
 namespace hermes {
@@ -42,7 +43,13 @@ class Coach : public QObject {
 public:
     Coach(GymStore& store, Account& account);
 
+    /// Whether the gym log may go to the AI's maker with a question; nothing is sent before the user said so.
+    bool allowed() const;
+    void setAllowed(bool on);
     void ask(const QString& question, const QString& day);
+    /// Sends the answer at `turn` to who runs the server, to look at.
+    void report(std::size_t turn);
+    bool reported(std::size_t turn) const { return reported_.contains(turn); }
     bool waiting() const { return waiting_; }
     const std::vector<CoachTurn>& turns() const { return turns_; }
     /// Why the last question got no answer; empty when it did.
@@ -84,6 +91,7 @@ private:
     /// By turn and suggestion.
     std::map<std::pair<std::size_t, std::size_t>, Change> changes_;
     int order_ = 0;
+    std::set<std::size_t> reported_;
     QString problem_;
     QString unanswered_;
 };

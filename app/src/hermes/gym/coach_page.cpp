@@ -2,6 +2,7 @@
 #include "hermes/gym/coach_page.hpp"
 
 #include "hermes/gym/parts.hpp"
+#include "hermes/gym/site.hpp"
 #include "hermes/ui/controls/button.hpp"
 #include "hermes/ui/controls/text_field.hpp"
 #include "hermes/ui/scene/scroll_view.hpp"
@@ -180,12 +181,15 @@ void AccountPage::rebuild() {
     };
     if (now == State::Address) {
         title(QStringLiteral("Help with training"));
-        say(QStringLiteral("Ask about training, or have a workout planned, changed or reordered. Nothing changes until you "
-                           "accept it."));
+        say(QStringLiteral("Ask an AI about training, or have a workout planned, changed or reordered. Nothing changes until "
+                           "you accept it."));
         say(QStringLiteral("Help is part of premium and needs an account. Everything else works without one."));
         entry(QStringLiteral("Mail address"), Qt::ImhEmailCharactersOnly | Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
         button(account_.busy() ? QStringLiteral("Sending") : QStringLiteral("Mail me a code"), Button::Kind::Primary, 12,
                [this] { send(); });
+        say(QStringLiteral("Accounts are for people aged 16 and over. Signing in means you accept the terms."), colors::Ink3);
+        button(QStringLiteral("Terms"), Button::Kind::Plain, 2, [] { openSite(QLatin1StringView("terms")); });
+        button(QStringLiteral("Privacy policy"), Button::Kind::Plain, 0, [] { openSite(QLatin1StringView("privacy")); });
     } else if (now == State::Code) {
         title(QStringLiteral("Check your mail"));
         say(QStringLiteral("A code is on its way to %1. It works for 10 minutes.").arg(account_.codeSentTo()));
@@ -277,6 +281,25 @@ void CoachPage::rebuild() {
     const auto say = [&](const QString& text, const QColor& color, double before) {
         items_.push_back({new Paragraph(text, type::text(16), color, in), before, false});
     };
+    const bool allowed = coach_.allowed();
+    for (QQuickItem* each : {static_cast<QQuickItem*>(ground_), static_cast<QQuickItem*>(field_), static_cast<QQuickItem*>(send_)})
+        each->setVisible(allowed);
+    if (!allowed) {
+        items_.push_back({new Paragraph(QStringLiteral("Let an AI read your gym log?"), type::text(27, QFont::Bold), colors::Ink, in), 0, false});
+        speakAsHeading(items_.back().item);
+        say(QStringLiteral("Answers are written by an AI from OpenAI. It can be wrong, and it is no doctor."), colors::Ink2, 12);
+        say(QStringLiteral("Each question sends OpenAI your workouts, your latest gym sessions and this talk, through the Hermes server. "
+                           "OpenAI may keep them for up to 30 days, to look for abuse. Your name, mail address, runs and location are "
+                           "never sent."), colors::Ink2, 12);
+        say(QStringLiteral("You can take this back in the settings."), colors::Ink2, 12);
+        auto* allow = new Button(QStringLiteral("Allow"), Button::Kind::Primary, in);
+        connect(allow, &Pressable::clicked, this, [this] { coach_.setAllowed(true); });
+        items_.push_back({allow, 20, false});
+        auto* policy = new Button(QStringLiteral("Privacy policy"), Button::Kind::Neutral, in);
+        connect(policy, &Pressable::clicked, this, [] { openSite(QLatin1StringView("privacy")); });
+        items_.push_back({policy, 10, false});
+        return relay();
+    }
     if (coach_.turns().empty() && !coach_.waiting() && coach_.problem().isEmpty()) {
         items_.push_back({new Text(QStringLiteral("What do you need?"), type::text(27, QFont::Bold), colors::Ink, in), 0, false});
         speakAsHeading(items_.back().item);
@@ -313,6 +336,12 @@ void CoachPage::rebuild() {
             });
             items_.push_back({card, 14, false});
         }
+        if (at + 1 < coach_.turns().size()) continue;
+        items_.push_back({new Paragraph(QStringLiteral("Written by an AI, which can be wrong."), type::text(14), colors::Ink3, in), 14, false});
+        auto* report = new Button(coach_.reported(at) ? QStringLiteral("Reported") : QStringLiteral("Report answer"), Button::Kind::Neutral, in);
+        report->setEnabled(!coach_.reported(at));
+        connect(report, &Pressable::clicked, this, [this, at] { coach_.report(at); });
+        items_.push_back({report, 8, false});
     }
     if (coach_.waiting()) say(QStringLiteral("Thinking"), colors::Ink3, 14);
     if (!coach_.problem().isEmpty()) {
@@ -339,7 +368,7 @@ double CoachPage::lay(double width) {
         } else if (auto* row = dynamic_cast<Row*>(each.item)) {
             row->setSize(QSizeF(width, row->tall(width, 56)));
         } else if (dynamic_cast<Button*>(each.item)) {
-            each.item->setSize(QSizeF(140, touch::TARGET));
+            each.item->setSize(QSizeF(std::min(width, std::max(140.0, each.item->implicitWidth())), touch::TARGET));
         } else {
             each.item->setSize(QSizeF(width, qobject_cast<Text*>(each.item)->fit(width)));
         }

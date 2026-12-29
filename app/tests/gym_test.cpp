@@ -419,6 +419,7 @@ TEST_CASE("help needs premium, training needs no account") {
     gym.screen.page()->press("Ask for changes");
     CHECK(gym.screen.page()->texts().contains("Mail me a code"));
     CHECK_FALSE(gym.screen.page()->texts().contains("What do you need?"));
+    for (const char* each : {"Terms", "Privacy policy"}) CHECK(gym.screen.page()->texts().contains(each));
 }
 
 TEST_CASE("help is one tap from the start, and back leads to where it was opened") {
@@ -448,6 +449,11 @@ TEST_CASE("a premium account opens help") {
     screen.setSize(QSizeF(390, 760));
     screen.showWorkout(1);
     screen.page()->press("Ask for changes");
+    CHECK(screen.page()->texts().contains("Let an AI read your gym log?"));
+    CHECK_FALSE(screen.page()->texts().contains("Plan a new leg day"));
+    coach.ask("Hello", TODAY);
+    CHECK_FALSE(coach.waiting());
+    screen.page()->press("Allow");
     screen.page()->press("Plan a new leg day");
     CHECK(screen.page()->texts().contains("Thinking"));
     account.signOut();
@@ -1233,6 +1239,7 @@ struct Talk {
         file.close();
         account = std::make_unique<hermes::Account>(file.fileName(), QUrl(QStringLiteral("http://127.0.0.1:%1").arg(tcp.serverPort())));
         coach = std::make_unique<hermes::Coach>(store, *account);
+        coach->setAllowed(true);
         screen = std::make_unique<GymScreen>(store, rest, *account, *coach, TODAY);
         screen->setSize(QSizeF(390, 500));
     }
@@ -1268,6 +1275,26 @@ TEST_CASE("an accepted suggestion stays in the chat, where it was scrolled to") 
     CHECK(talk.texts().count("Change My workout") == 3);
     CHECK(talk.chat()->place() == 180);
     CHECK(talk.chat()->field()->isEnabled());
+}
+
+TEST_CASE("only the last answer says who wrote it, and it can be reported once") {
+    Talk talk;
+    talk.screen->showHelp();
+    for (int i = 0; i < 2; ++i) talk.ask();
+    CHECK(talk.texts().contains("Written by an AI, which can be wrong."));
+    CHECK(talk.texts().count("Report answer") == 1);
+    talk.screen->page()->press("Report answer");
+    CHECK(talk.texts().contains("Reported"));
+    CHECK(talk.coach->reported(3));
+}
+
+TEST_CASE("the policy, the terms and the licences open from the settings, and the AI is switched off there") {
+    Gym gym;
+    gym.store.set("ai_allowed", 1);
+    gym.screen.showSettings();
+    for (const char* each : {"Privacy policy", "Terms", "Licences and source code"}) CHECK(gym.screen.page()->texts().contains(each));
+    gym.screen.page()->press("Let an AI read my gym log");
+    CHECK(gym.store.setting("ai_allowed", 1) == 0);
 }
 
 TEST_CASE("a workout opened from help leads back to the same place in the talk") {

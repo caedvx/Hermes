@@ -1585,6 +1585,15 @@ void Friends::comment(const QString& uid, const QString& text) {
     d_->queued(uid);
 }
 
+void Friends::report(const QString& uid, std::int64_t comment, std::function<void()> sent) {
+    const QString ref = comment ? QString::number(comment) : uid;
+    d_->act(QStringLiteral("/v1/reports"), {{"kind", comment ? "comment" : "session"}, {"ref", ref}, {"text", ""}},
+            [sent = std::move(sent)](const QJsonObject&) { sent(); }, [](const Account::Answer& answer) {
+                return answer.status == 429 ? QStringLiteral("That is a lot of reports for one day. Write to us instead.")
+                                            : QStringLiteral("That is gone already.");
+            });
+}
+
 void Friends::removeComment(const QString& uid, std::int64_t comment) {
     if (!signedIn() || comment == 0) return;
     Op op{.act = Act::RemoveComment, .uid = uid, .id = comment};

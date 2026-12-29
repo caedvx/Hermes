@@ -13,7 +13,9 @@ Accounts, friends, and the AI help for premium accounts: a Cloudflare Worker wit
 npm test                         # needs Node 24
 npx wrangler deploy              # new database tables first: npx wrangler d1 migrations apply hermes --remote
 npx wrangler secret put OPENAI_KEY
+npx wrangler secret put REPORT_TO   # where a mail goes when something is reported; optional
 ./premium someone@example.com    # also --off and --list
+./reports                        # what was reported; also --remove, --bar and --done with its number
 ```
 
 On Cloudflare's free plan, mail only reaches addresses verified under Email Routing in the account. Everyone else is told accounts are not open yet; the Workers Paid plan lifts that.

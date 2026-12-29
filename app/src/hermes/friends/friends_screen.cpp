@@ -16,6 +16,7 @@
 
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
@@ -239,6 +240,11 @@ void FriendsScreen::showSession(const QString& uid) {
     connect(page, &SessionPage::unshared, this, [this, uid] {
         friends_.unshare(uid);
         showStart();
+    });
+    connect(page, &SessionPage::reported, this, [this, page, uid](qint64 comment) {
+        friends_.report(uid, comment, [page = QPointer(page), comment] {
+            if (page) page->setReported(comment);
+        });
     });
     connect(page, &SessionPage::copied, this, [this, session = *session] {
         std::vector<std::pair<QString, int>> exercises;

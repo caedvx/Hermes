@@ -86,7 +86,10 @@ private:
     Row* restore_;
     ui::Text* account_;
     Row* premium_;
+    Toggle* ai_;
+    Paragraph* aiHint_;
     ui::Text* about_;
+    std::vector<Row*> pages_;
     Paragraph* credits_;
 };
 

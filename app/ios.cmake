@@ -13,3 +13,5 @@ set_target_properties(hermes-proof PROPERTIES
 if(HERMES_TEAM_ID)
   set_target_properties(hermes-proof PROPERTIES XCODE_ATTRIBUTE_DEVELOPMENT_TEAM ${HERMES_TEAM_ID})
 endif()
+target_sources(hermes-proof PRIVATE ${PROJECT_SOURCE_DIR}/ios/PrivacyInfo.xcprivacy)
+set_source_files_properties(${PROJECT_SOURCE_DIR}/ios/PrivacyInfo.xcprivacy PROPERTIES MACOSX_PACKAGE_LOCATION Resources)

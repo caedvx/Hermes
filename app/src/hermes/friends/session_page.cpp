@@ -209,9 +209,25 @@ void SessionPage::show(const SharedSession& session, const std::vector<Comment>&
     if (session.who.me)
         connect(button(new TwiceButton(QStringLiteral("Stop sharing"), QStringLiteral("Tap again, comments go too"), in), 18),
                 &TwiceButton::confirmed, this, &SessionPage::unshared);
+    else
+        button(reportButton(0, QStringLiteral("Report session"), in), 18);
     relay();
     if (std::exchange(sent_, false)) scrollToEnd();
     comments_ = comments;
+}
+
+TwiceButton* SessionPage::reportButton(std::int64_t comment, const QString& label, QQuickItem* parent) {
+    const bool done = reported_.contains(comment);
+    auto* made = new TwiceButton(done ? QStringLiteral("Reported") : label, QStringLiteral("Tap again"), parent);
+    made->setEnabled(!done);
+    connect(made, &TwiceButton::confirmed, this, [this, comment] { emit reported(comment); });
+    return made;
+}
+
+void SessionPage::setReported(std::int64_t comment) {
+    reported_.insert(comment);
+    laid_ = false;
+    show(SharedSession(session_), std::vector(comments_), waiting_, nowMs_);
 }
 
 void SessionPage::addFacts() {
@@ -318,19 +334,23 @@ void SessionPage::addComments(const std::vector<Comment>& comments) {
         auto* text = new Words(each.text, type::text(16), colors::Ink2, line);
         speakWhole(line);
         // One's own words, and everything under one's own session.
-        TwiceButton* remove = nullptr;
+        std::vector<TwiceButton*> keys;
         if (each.who.me || session_.who.me) {
-            remove = new TwiceButton(QStringLiteral("Delete"), QStringLiteral("Tap again"), line);
+            auto* remove = new TwiceButton(QStringLiteral("Delete"), QStringLiteral("Tap again"), line);
             connect(remove, &TwiceButton::confirmed, this, [this, id = each.id] { emit commentRemoved(id); });
-            speakAbout(remove, QStringLiteral("comment by %1").arg(who->text()));
+            keys.push_back(remove);
         }
+        if (!each.who.me) keys.push_back(reportButton(each.id, QStringLiteral("Report"), line));
+        for (TwiceButton* key : keys) speakAbout(key, QStringLiteral("comment by %1").arg(who->text()));
         add(line, 2, [=](double width) {
             double end = width;
             const double mid = touch::TARGET / 2;
-            if (remove) {
-                remove->setSize(QSizeF(remove->implicitWidth(), touch::TARGET));
-                remove->setPosition(QPointF(width - remove->width() + 12, 0));
-                end = width - remove->widest() + 8;
+            double right = width + 12;
+            for (TwiceButton* key : keys) {
+                key->setSize(QSizeF(key->implicitWidth(), touch::TARGET));
+                key->setPosition(QPointF(right - key->width(), 0));
+                right -= key->widest();
+                end = right - 4;
             }
             who->setWidth(std::min(who->implicitWidth() + 1, std::max(30.0, end - when->implicitWidth() - 10)));
             who->setPosition(QPointF(0, mid - who->implicitHeight() / 2));

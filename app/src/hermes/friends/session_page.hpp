@@ -5,6 +5,8 @@
 #include "hermes/friends/stack_page.hpp"
 #include "hermes/gym/figure.hpp"
 
+#include <set>
+
 namespace hermes::map {
 class MapItem;
 }
@@ -17,6 +19,7 @@ class TextArea;
 namespace hermes::friends {
 
 class ClapKey;
+class TwiceButton;
 
 /// One shared session: where or what it was, how much, and what friends said.
 class SessionPage : public StackPage {
@@ -26,6 +29,7 @@ public:
     /// `waiting` while it is still on this phone.
     void show(const SharedSession& session, const std::vector<Comment>& comments, bool waiting, std::int64_t nowMs);
     void setTyping(bool typing) override;
+    void setReported(std::int64_t comment);
     ui::TextArea* field() const { return field_; }
 
 signals:
@@ -33,6 +37,8 @@ signals:
     void commented(const QString& text);
     void commentRemoved(qint64 id);
     void unshared();
+    /// The session, or a comment when `comment` is not 0.
+    void reported(qint64 comment);
     void copied();
 
 protected:
@@ -42,6 +48,7 @@ protected:
 private:
     void send();
     void fitFoot(double width);
+    TwiceButton* reportButton(std::int64_t comment, const QString& label, QQuickItem* parent);
     void addFacts();
     void addSplits();
     void addComments(const std::vector<Comment>& comments);
@@ -50,6 +57,8 @@ private:
     gym::FigureLook look_;
     bool typing_ = false;
     std::vector<Comment> comments_;
+    /// Comments that were reported, and 0 for the session.
+    std::set<std::int64_t> reported_;
     std::int64_t nowMs_ = 0;
     bool waiting_ = false;
     bool laid_ = false;

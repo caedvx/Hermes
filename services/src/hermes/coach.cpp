@@ -17,6 +17,7 @@ constexpr int MOST_TEXT = 4000;
 constexpr int MOST_LOG = 39'000;
 constexpr std::size_t MOST_EXERCISES = 30;
 constexpr int MOST_SETS = 20;
+constexpr char ALLOWED[] = "ai_allowed";
 
 QString text(std::string_view view) { return QString::fromUtf8(view.data(), static_cast<qsizetype>(view.size())); }
 
@@ -60,6 +61,7 @@ Coach::Coach(GymStore& store, Account& account) : store_(store), account_(accoun
         whose_ = account_.email();
         turns_.clear();
         changes_.clear();
+        reported_.clear();
         problem_.clear();
         unanswered_.clear();
         emit changed();
@@ -100,9 +102,30 @@ QString Coach::context(const GymStore& store, const QString& day) {
     return lines.join(QLatin1Char('\n')).left(MOST_LOG);
 }
 
+bool Coach::allowed() const { return store_.setting(ALLOWED, 0) != 0; }
+
+void Coach::setAllowed(bool on) {
+    store_.set(ALLOWED, on ? 1 : 0);
+    emit changed();
+}
+
+void Coach::report(std::size_t turn) {
+    if (turn >= turns_.size() || turns_[turn].mine || !reported_.insert(turn).second) return;
+    problem_.clear();
+    QString said = turns_[turn].text;
+    for (const WorkoutPlan& plan : turns_[turn].plans) said += planned(plan);
+    account_.request("POST", QStringLiteral("/v1/reports"), {{"kind", "answer"}, {"ref", ""}, {"text", said.left(MOST_TEXT)}}, this,
+                     [this, turn, whose = whose_](const Account::Answer& answer) {
+        if (whose != whose_ || answer.status == 204) return;
+        reported_.erase(turn);
+        emit changed();
+    });
+    emit changed();
+}
+
 void Coach::ask(const QString& question, const QString& day) {
     const QString asked = question.trimmed();
-    if (waiting() || asked.isEmpty()) return;
+    if (waiting() || asked.isEmpty() || !allowed()) return;
     problem_.clear();
     unanswered_.clear();
     turns_.push_back({true, asked, {}});

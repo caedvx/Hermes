@@ -4,6 +4,7 @@
 #include "hermes/gym/figure.hpp"
 #include "hermes/gym/format.hpp"
 #include "hermes/gym/parts.hpp"
+#include "hermes/gym/site.hpp"
 #include "hermes/gym/stage.hpp"
 #include "hermes/gym/toggle.hpp"
 #include "hermes/gym/units.hpp"
@@ -164,7 +165,17 @@ SettingsPage::SettingsPage(GymStore& store, RestTimer& rest, const QString& acco
     premium_->setChevron();
     premium_->setHairline(false);
     connect(premium_, &Pressable::clicked, this, &SettingsPage::openAccount);
+    ai_ = new Toggle(QStringLiteral("Let an AI read my gym log"), store.setting("ai_allowed", 0) != 0, in);
+    aiHint_ = new Paragraph(QStringLiteral("Only when you ask it something. Off, nothing goes to OpenAI."), type::text(14), colors::Ink3, in);
+    connect(ai_, &Toggle::switched, this, [&store](bool on) { store.set("ai_allowed", on ? 1 : 0); });
     about_ = heading(QStringLiteral("About"));
+    for (const auto& [name, page] : {std::pair{"Privacy policy", "privacy"}, std::pair{"Terms", "terms"}, std::pair{"Licences and source code", "licences"}}) {
+        auto* row = new Row(QLatin1StringView(name), QString(), QString(), in);
+        row->setChevron();
+        connect(row, &Pressable::clicked, this, [page] { openSite(QLatin1StringView(page)); });
+        pages_.push_back(row);
+    }
+    pages_.back()->setHairline(false);
     credits_ = new Paragraph(
         QStringLiteral("The muscle figure is changed from Écorché (github.com/Charleeh/ecorche), CC BY-SA 4.0. It is based on "
                        "BodyParts3D, © The Database Center for Life Science, CC BY 4.0, and Z-Anatomy by Gauthier Kervyn, "
@@ -280,8 +291,14 @@ double SettingsPage::lay(double width) {
     y += 22;
     head(account_);
     row(premium_);
+    ai_->setPosition(QPointF(0, y));
+    ai_->setSize(QSizeF(width, ai_->tall(width)));
+    y += ai_->height() - 6;
+    hint(aiHint_);
     y += 22;
     head(about_);
+    for (Row* each : pages_) row(each);
+    y += 8;
     credits_->setPosition(QPointF(0, y));
     y += credits_->wrap(width) + 12;
     return y;

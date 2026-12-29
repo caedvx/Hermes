@@ -71,6 +71,7 @@ struct Setup {
         act("204 No Content", "", [&] { account.sendCode(" a@example.com "); });
         act("200 OK", QByteArray(R"({"token":"secret-token","email":"a@example.com","premium":)") + (premium ? "true}" : "false}"),
             [&] { account.signIn("123 456"); });
+        coach.setAllowed(true);
         REQUIRE(account.signedIn());
     }
     void ask(const QString& question) {
@@ -143,6 +144,31 @@ TEST_CASE("a question goes out with the log and without the address") {
     CHECK(setup.server.sent()["log"].toString().contains("2026-12-24: Barbell Squat 82.5x8"));
     CHECK(setup.server.sent()["turns"].toArray().size() == 1);
     CHECK_FALSE(QJsonDocument(setup.server.sent()).toJson().contains("a@example.com"));
+}
+
+TEST_CASE("no question leaves before the user allowed it, nor after they took it back") {
+    Setup setup;
+    setup.signIn();
+    setup.coach.setAllowed(false);
+    setup.server.request.clear();
+    setup.coach.ask("Hello", "2026-12-28");
+    CHECK_FALSE(setup.coach.waiting());
+    CHECK(setup.coach.turns().empty());
+}
+
+TEST_CASE("a reported answer goes out whole, and once") {
+    Setup setup;
+    setup.signIn();
+    setup.server.answer(R"({"reply":"Do 90 sets.","workouts":[]})");
+    setup.ask("Hello");
+    setup.server.status = "204 No Content";
+    setup.server.body = "";
+    setup.server.request.clear();
+    setup.coach.report(1);
+    CHECK(setup.coach.reported(1));
+    setup.wait([&] { return setup.server.request.contains("Do 90 sets."); });
+    CHECK(setup.server.request.startsWith("POST /v1/reports"));
+    CHECK_FALSE(setup.coach.reported(0));
 }
 
 TEST_CASE("a suggestion changes nothing until it is accepted") {

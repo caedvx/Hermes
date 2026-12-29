@@ -29,6 +29,9 @@ Only you and your friends see what you share. Every read checks that again, so a
 | `POST /v1/plans` | `{title, at, cardio, sport, meters, exercises: [{name, sets}]}`; `at` may be null; at most 40 exercises | `{id}`; with a time the maker is going; at most 100 of your own, else 409 `full` |
 | `PUT` / `DELETE /v1/plans/:id/me` | | 204, going or not |
 | `DELETE /v1/plans/:id` | | 204, its maker only |
+| `POST /v1/reports` | `{kind, ref, text}`; `kind` is `session` (`ref` its uid), `comment` (`ref` its id) or `answer` (`text` the AI answer, up to 4,000 characters) | 204, also when reported before; 404 for what the asker cannot see and for their own; 20 a day, else 429; kept 180 days |
+
+An address that was barred gets 403 `barred` when it asks for a sign-in code.
 
 A plan is `{id, who, title, at, cardio, sport, meters, exercises, going: [person], me}`, `me` true when you are going.
 

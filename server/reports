@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const stop = text => { console.error(text); process.exit(1); };
+const sql = command => {
+  try {
+    return JSON.parse(execFileSync('npx', ['--yes', 'wrangler', 'd1', 'execute', 'hermes', '--remote', '--json', '--command', command],
+      { cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))[0].results;
+  } catch (error) {
+    return stop(`The database did not answer. If you are logged out, run: npx wrangler login\n${String(error.stdout || error.stderr).slice(0, 400)}`);
+  }
+};
+
+const [what, number] = process.argv.slice(2);
+const report = () => {
+  if (!/^\d{1,15}$/.test(number ?? '')) stop('Give the number of a report.');
+  return sql(`SELECT report.*, email FROM report LEFT JOIN account ON account.id = about WHERE report.id = ${number}`)[0] ?? stop('There is no such report.');
+};
+if (!what || what === '--list') {
+  const rows = sql('SELECT id, kind, text, at, about FROM report ORDER BY id');
+  for (const row of rows) console.log(`${row.id}  ${new Date(row.at).toISOString().slice(0, 16)}  ${row.kind}${row.about ? `, account ${row.about}` : ''}\n${row.text.replace(/^/gm, '    ')}\n`);
+  if (!rows.length) console.log('No reports.');
+} else if (what === '--remove') {
+  const { kind, ref } = report();
+  if (kind === 'answer') stop('An answer is not kept anywhere, so there is nothing to remove.');
+  if (!/^[\w-]{1,64}$/.test(ref)) stop('That report does not read.');
+  sql(kind === 'session' ? `DELETE FROM shared WHERE uid = '${ref}'` : `DELETE FROM comment WHERE id = ${Number(ref)}`);
+  console.log(`Removed the ${kind}.`);
+} else if (what === '--bar') {
+  const { about, email } = report();
+  if (!about || !email) stop('That report is about nobody who still has an account.');
+  const hash = createHash('sha256').update(email).digest('hex');
+  sql(`INSERT OR IGNORE INTO barred(hash, at) VALUES('${hash}', ${Date.now()}); DELETE FROM account WHERE id = ${Number(about)}`);
+  console.log('Account deleted, its address barred.');
+} else if (what === '--done') {
+  report();
+  sql(`DELETE FROM report WHERE id = ${number}`);
+  console.log('Report deleted.');
+} else {
+  console.log(`./reports                what was reported
+./reports --remove <n>   delete the session or comment report n is about
+./reports --bar <n>      delete the account report n is about, and keep its address out
+./reports --done <n>     delete the report`);
+}

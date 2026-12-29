@@ -535,6 +535,28 @@ TEST_CASE("comments are written, and only one's own can be deleted") {
     CHECK(world.texts().contains("Nice pace"));
 }
 
+TEST_CASE("a friend's session and comment can be reported, one's own cannot") {
+    SessionPage page(ran(ELIN, 10'000, 3'100'000, NOW), gym::FigureLook::Sculpted, NOW, nullptr);
+    page.setSize(QSizeF(390, 780));
+    const std::vector<Comment> said{{7, OMAR, "Nice pace", NOW}, {8, ME, "Thanks", NOW}};
+    std::vector<qint64> reported;
+    QObject::connect(&page, &SessionPage::reported, [&](qint64 comment) { reported.push_back(comment); });
+    page.show(ran(ELIN, 10'000, 3'100'000, NOW), said, false, NOW);
+    CHECK(page.texts().count("Report") == 1);
+    page.press("Report");
+    CHECK(reported.empty());
+    page.press("Tap again");
+    CHECK(reported == std::vector<qint64>{7});
+    page.setReported(7);
+    CHECK_FALSE(page.texts().contains("Report"));
+    CHECK(page.texts().contains("Reported"));
+    page.press("Report session");
+    page.press("Tap again");
+    CHECK(reported == std::vector<qint64>{7, 0});
+    page.show(ran(ME, 10'000, 3'100'000, NOW), said, false, NOW);
+    CHECK_FALSE(page.texts().contains("Report session"));
+}
+
 TEST_CASE("the first of two taps is forgotten when page news come") {
     TwiceButton button("Delete", "Tap again", nullptr);
     int done = 0;
@@ -954,7 +976,18 @@ TEST_CASE("show a page", "[.show]") {
         server.answers["GET /v1/me"] = {{"id", 1}, {"name", ""}, {"code", ""}};
         server.answers["GET /v1/friends"] = {{"friends", QJsonArray()}};
     }
-    world.open(what != "signin", what == "name" ? server.url() : QUrl("http://127.0.0.1:1"));
+    const bool online = qEnvironmentVariableIsSet("ONLINE");
+    if (online) {
+        // Names as in a picture for others.
+        QByteArray tidy = QJsonDocument(world.seen).toJson();
+        tidy.replace("Maximiliana-Alexandrina Quist", "Freja").replace("Upper body and arms with a very long name, really", "Push")
+            .replace("Who gets furthest before the end of the holidays without a bike", "Against ourselves").replace("Easy hike with everyone who has the time and the shoes", "Easy hike");
+        world.seen = QJsonDocument::fromJson(tidy).object();
+        serve(server, world.seen);
+        server.answers["GET /v1/sessions"] = {{"sessions", QJsonArray()}};
+        for (const QString& uid : {run.uid, pull.uid}) server.answers["GET /v1/sessions/" + uid + "/comments"] = {{"comments", QJsonArray()}};
+    }
+    world.open(what != "signin", what == "name" || online ? server.url() : QUrl("http://127.0.0.1:1"));
     if (qEnvironmentVariableIsSet("LIGHT")) {
         ui::colors::useScheme(true);
         world.screen->showStart();

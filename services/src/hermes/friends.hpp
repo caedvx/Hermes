@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QObject>
 
+#include <functional>
 #include <map>
 #include <memory>
 
@@ -154,6 +155,9 @@ public:
     void loadComments(const QString& uid);
     void comment(const QString& uid, const QString& text);
     void removeComment(const QString& uid, std::int64_t comment);
+    /// Tells who runs the server about a friend's session, or about a comment on it when `comment` is not 0. `sent` runs
+    /// once it is there.
+    void report(const QString& uid, std::int64_t comment, std::function<void()> sent);
 
     void createChallenge(const QString& title, Measure measure, std::int64_t startMs, std::int64_t endMs);
     void joinChallenge(std::int64_t challenge, bool on);

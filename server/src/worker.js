@@ -2,6 +2,7 @@
 import * as coach from './coach.js';
 import { DAY, HOUR, MINUTE, allow, no, readBody, say } from './common.js';
 import * as friends from './friends.js';
+import * as reports from './reports.js';
 import * as sessions from './sessions.js';
 import * as together from './together.js';
 
@@ -13,7 +14,7 @@ const BYTES = 100_000, SHARED_BYTES = 60_000;
 
 const month = now => new Date(now).toISOString().slice(0, 7);
 const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
-const digest = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+export const digest = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 
 /** Six digits are quickly tried through, so a leaked table must not be enough to find them. */
 async function seal(secret, email, code) {
@@ -39,6 +40,7 @@ export function readEmail(value) {
 async function sendCode(body, env, now) {
   const email = readEmail(body?.email);
   if (!email) return no(400, 'email');
+  if (await env.DB.prepare('SELECT 1 FROM barred WHERE hash = ?').bind(await digest(email)).first()) return no(403, 'barred');
   if (!(await allow(env.DB, `hour ${email}`, HOUR, CODES_AN_HOUR, now)) ||
       !(await allow(env.DB, `day ${email}`, DAY, CODES_A_DAY, now)) ||
       !(await allow(env.DB, 'mails', DAY, MAILS_A_DAY, now))) return no(429, 'wait');
@@ -131,7 +133,7 @@ async function askCoach(body, who, env, now, fetcher) {
   return answer ? say(200, answer) : no(502, 'coach');
 }
 
-const members = [...friends.routes, ...sessions.routes, ...together.routes].map(([route, answer, read]) =>
+const members = [...friends.routes, ...sessions.routes, ...together.routes, ...reports.routes].map(([route, answer, read]) =>
   ({ path: new RegExp(`^${route.replace(/:\w+/g, '([^/]+)')}$`), answer, read }));
 
 async function askMembers(route, request, url, env, now) {
@@ -141,7 +143,7 @@ async function askMembers(route, request, url, env, now) {
   if (refusal) return refusal;
   const body = found.read?.(await readBody(request, SHARED_BYTES));
   if (found.read && body === undefined) return no(400, 'body');
-  return found.answer({ db: env.DB, who, body, now, url }, ...route.match(found.path).slice(1));
+  return found.answer({ db: env.DB, env, who, body, now, url }, ...route.match(found.path).slice(1));
 }
 
 export async function handle(request, env, now = Date.now(), fetcher = fetch) {
@@ -166,7 +168,7 @@ export async function handle(request, env, now = Date.now(), fetcher = fetch) {
       env.DB.prepare('DELETE FROM session WHERE account = ?').bind(who.id),
       env.DB.prepare('DELETE FROM spending WHERE account = ?').bind(who.id),
       env.DB.prepare('DELETE FROM code WHERE email = ?').bind(who.email),
-      env.DB.prepare('DELETE FROM tally WHERE what IN (?, ?)').bind(`join ${who.id}`, `talk ${who.id}`),
+      env.DB.prepare('DELETE FROM tally WHERE what IN (?, ?, ?)').bind(`join ${who.id}`, `talk ${who.id}`, `report ${who.id}`),
       // Everything shared, written, made and joined refers to the account and goes with it.
       env.DB.prepare('DELETE FROM account WHERE id = ?').bind(who.id),
     ]);
@@ -181,6 +183,7 @@ export async function tidy(env, now = Date.now()) {
     env.DB.prepare('DELETE FROM session WHERE until <= ?').bind(now),
     env.DB.prepare('DELETE FROM tally WHERE until <= ?').bind(now),
     env.DB.prepare('DELETE FROM spending WHERE month < ?').bind(month(now - 35 * DAY)),
+    reports.old(env.DB, now),
     ...together.over(env.DB, now),
   ]);
 }
