@@ -22,8 +22,9 @@ namespace hermes::gym {
 
 namespace {
 
-constexpr int FRAMES = 36;
-constexpr int TURN_MS = 760;
+constexpr int TURN_MS = 520;
+/// Frames painted at the same time.
+constexpr std::size_t PAINTERS = 3;
 /// Degrees a finger turns the figure by per pixel.
 constexpr double PER_PIXEL = 1.1;
 constexpr double TAP = 5;
@@ -77,7 +78,7 @@ QColor muscleColour(double sets) {
 double restAngle(double angle, int direction) { return std::round((angle + direction * 40) / 180) * 180 + 0.0; }
 
 QImage paintFigure(int frame, const FigureColours& colours) {
-    const int k = ((frame % FRAMES) + FRAMES) % FRAMES;
+    const int k = ((frame % FIGURE_FRAMES) + FIGURE_FRAMES) % FIGURE_FRAMES;
     const auto number = QStringLiteral("%1").arg(k, 2, 10, QLatin1Char('0'));
     const QImage light = load(QStringLiteral("light%1.jpg").arg(number));
     const QImage parts = load(QStringLiteral("parts%1.png").arg(number));
@@ -86,11 +87,14 @@ QImage paintFigure(int frame, const FigureColours& colours) {
     const Rgb worked{static_cast<float>(ui::colors::Accent.red()), static_cast<float>(ui::colors::Accent.green()),
                      static_cast<float>(ui::colors::Accent.blue())};
 
+    const Rgb target{static_cast<float>(ui::colors::Target.red()), static_cast<float>(ui::colors::Target.green()),
+                     static_cast<float>(ui::colors::Target.blue())};
+
     std::array<Rgb, GROUPS.size() + 1> group{flat ? Rgb{72, 80, 85} : Rgb{84, 92, 98}};
     for (std::size_t i = 0; i < GROUPS.size(); ++i) {
         const auto found = colours.sets.find(GROUPS[i]);
         const double level = muscleLevel(found == colours.sets.end() ? 0 : found->second);
-        group[i + 1] = mix(idle, worked, level);
+        group[i + 1] = colours.targets.contains(GROUPS[i]) ? target : mix(idle, worked, level);
     }
     std::array<Rgb, 256> piece{};
     for (std::size_t i = 0; i < piece.size(); ++i) piece[i] = group[static_cast<std::size_t>(groups()[i])];
@@ -160,7 +164,7 @@ QImage figureThumb(const FigureColours& colours, int side) {
         legs += leg ? 1 : -1;
     }
     constexpr int WIDE = 300;
-    const QImage part = paintFigure(behind > 0 ? FRAMES / 2 : 0, colours).copy(12, legs > 0 ? 374 : 94, WIDE, WIDE);
+    const QImage part = paintFigure(behind > 0 ? FIGURE_FRAMES / 2 : 0, colours).copy(12, legs > 0 ? 374 : 94, WIDE, WIDE);
     QImage out(side, side, QImage::Format_ARGB32_Premultiplied);
     out.fill(Qt::transparent);
     QPainter painter(&out);
@@ -177,12 +181,23 @@ Figure::Figure(QQuickItem* parent) : Picture(parent), turn_(new ui::Tween(0, [th
     setAcceptedMouseButtons(Qt::LeftButton);
 }
 
-void Figure::setTurnable(bool turnable) { setAcceptedMouseButtons(turnable ? Qt::LeftButton : Qt::NoButton); }
+void Figure::setTurnable(bool turnable) {
+    setAcceptedMouseButtons(turnable ? Qt::LeftButton : Qt::NoButton);
+    if (!turnable) forget();
+}
 
 void Figure::setColours(const FigureColours& colours) {
+    if (edition_ && colours == colours_) return;
     colours_ = colours;
-    stale_ = true;
+    ++edition_;
+    busy_.clear();
+    frames_.assign(FIGURE_FRAMES, {});
+    shown_ = -1;
     paintNext();
+}
+
+int Figure::painted() const {
+    return static_cast<int>(std::ranges::count_if(frames_, [](const QImage& each) { return !each.isNull(); }));
 }
 
 bool Figure::back() const { return std::lround(std::abs(rest_) / 180) % 2 == 1; }
@@ -201,34 +216,65 @@ void Figure::turnTo(double angle, bool animated) {
 
 void Figure::setAngle(double angle) {
     angle_ = angle;
-    const int frame = static_cast<int>(std::lround(angle / (360.0 / FRAMES)));
-    if (frame != frame_) {
-        frame_ = frame;
-        stale_ = true;
-        paintNext();
-    }
+    const int step = static_cast<int>(std::lround(angle / (360.0 / FIGURE_FRAMES)));
+    frame_ = ((step % FIGURE_FRAMES) + FIGURE_FRAMES) % FIGURE_FRAMES;
+    show();
+    paintNext();
     if (!held_ && angle == rest_) emit rested();
 }
 
+void Figure::show() {
+    for (int away = 0; away <= FIGURE_FRAMES / 2; ++away)
+        for (const int step : {frame_ + away, frame_ - away + FIGURE_FRAMES}) {
+            const int frame = step % FIGURE_FRAMES;
+            const QImage& image = frames_[static_cast<std::size_t>(frame)];
+            if (image.isNull()) continue;
+            if (std::exchange(shown_, frame) != frame) setImage(image);
+            return;
+        }
+}
+
+void Figure::forget() {
+    for (int i = 0; i < FIGURE_FRAMES; ++i)
+        if (i != frame_) frames_[static_cast<std::size_t>(i)] = {};
+}
+
+int Figure::wanted() const {
+    const bool turnable = acceptedMouseButtons() != Qt::NoButton;
+    // The side in view first, then its neighbours both ways round.
+    for (int away = 0; away <= (turnable ? FIGURE_FRAMES / 2 : 0); ++away)
+        for (const int step : {frame_ + away, frame_ - away + FIGURE_FRAMES}) {
+            const int frame = step % FIGURE_FRAMES;
+            if (frames_[static_cast<std::size_t>(frame)].isNull() && !std::ranges::contains(busy_, frame)) return frame;
+        }
+    return -1;
+}
+
 void Figure::paintNext() {
-    // Unseen figures wait; one at a time, always the newest wanted.
-    if (painting_ || !stale_ || !window()) return;
-    painting_ = true;
-    stale_ = false;
-    QThreadPool::globalInstance()->start([self = QPointer(this), frame = frame_, colours = colours_] {
-        QImage image = paintFigure(frame, colours);
-        QMetaObject::invokeMethod(qApp, [self, image = std::move(image)] {
-            if (!self) return;
-            self->painting_ = false;
-            self->setImage(image);
-            self->paintNext();
-        }, Qt::QueuedConnection);
-    });
+    if (!edition_ || !window() || !isVisible()) return;
+    while (busy_.size() < PAINTERS) {
+        const int frame = wanted();
+        if (frame < 0) return;
+        busy_.push_back(frame);
+        QThreadPool::globalInstance()->start([self = QPointer(this), frame, edition = edition_, colours = colours_] {
+            QImage image = paintFigure(frame, colours);
+            QMetaObject::invokeMethod(qApp, [self, frame, edition, image = std::move(image)] {
+                if (!self || self->edition_ != edition) return;
+                std::erase(self->busy_, frame);
+                self->frames_[static_cast<std::size_t>(frame)] = image;
+                if (!self->isVisible()) self->forget();
+                self->show();
+                self->paintNext();
+            }, Qt::QueuedConnection);
+        });
+    }
 }
 
 void Figure::itemChange(ItemChange change, const ItemChangeData& data) {
     Picture::itemChange(change, data);
-    if (change == ItemSceneChange && data.window) QMetaObject::invokeMethod(this, &Figure::paintNext, Qt::QueuedConnection);
+    if (change == ItemVisibleHasChanged && !data.boolValue) forget();
+    if ((change == ItemSceneChange && data.window) || (change == ItemVisibleHasChanged && data.boolValue))
+        QMetaObject::invokeMethod(this, &Figure::paintNext, Qt::QueuedConnection);
 }
 
 void Figure::mousePressEvent(QMouseEvent* event) {

@@ -17,6 +17,8 @@ inline const QColor Ink3{0x96, 0x9D, 0xA1};
 /// Worked muscles and routes; thin marks need the brighter one.
 inline const QColor Accent{0xBC, 0x14, 0x2C};
 inline const QColor AccentMark{0xE0, 0x2A, 0x46};
+/// What is still to do, beside the accent for what is done.
+inline const QColor Target{0x2A, 0x82, 0xC4};
 inline QColor white(double alpha) { return QColor::fromRgbF(1, 1, 1, static_cast<float>(alpha)); }
 inline const QColor Line = white(0.07);
 inline const QColor Edge = white(0.13);

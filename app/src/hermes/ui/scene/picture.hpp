@@ -12,6 +12,7 @@ class Picture : public QQuickItem {
 public:
     explicit Picture(QQuickItem* parent) : QQuickItem(parent) { setFlag(ItemHasContents); }
     void setImage(const QImage& image);
+    const QImage& image() const { return image_; }
 
 protected:
     QSGNode* updatePaintNode(QSGNode* old, UpdatePaintNodeData*) override;

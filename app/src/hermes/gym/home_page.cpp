@@ -74,6 +74,13 @@ std::int64_t nextWorkout(const GymStore& store, const QString& day) {
     return best;
 }
 
+std::set<Muscle> targets(const GymStore& store, const QString& day, std::int64_t workout) {
+    std::set<Muscle> all;
+    for (const GymExercise& each : store.exercises(workout))
+        if (setsLeft(store, day, each) > 0) all.insert_range(store.muscles(each.id));
+    return all;
+}
+
 HomePage::HomePage(GymStore& store, const QString& day, std::int64_t chosen, QQuickItem* parent)
     : Page(parent), store_(store), day_(day), workouts_(store.workouts()) {
     QQuickItem* in = column();
@@ -82,15 +89,19 @@ HomePage::HomePage(GymStore& store, const QString& day, std::int64_t chosen, QQu
     glow_ = new Picture(in);
     glow_->setImage(stageLight());
     title_ = new Text(QLocale::c().dayName(date.dayOfWeek()), type::text(29, QFont::Bold), colors::Ink, in);
-    detail_ = new Text(QStringLiteral("Sets, last 7 days"), type::text(15), colors::Ink2, in);
-    for (const double sets : {0.0, 2.0, 5.0, 8.0, 10.0}) {
+    detail_ = new Text(QStringLiteral("Last 7 days"), type::text(15), colors::Ink2, in);
+    for (const double sets : {0.0, 2.0, 6.0, 10.0}) {
         auto* step = new RoundedRect(in);
         step->setColor(muscleColour(sets));
         step->setRadius(2);
         scale_.push_back(step);
     }
     least_ = new Text(QStringLiteral("0"), type::text(13), colors::Ink3, in);
-    most_ = new Text(QStringLiteral("10+"), type::text(13), colors::Ink3, in);
+    most_ = new Text(QStringLiteral("10+ sets"), type::text(13), colors::Ink3, in);
+    target_ = new RoundedRect(in);
+    target_->setColor(colors::Target);
+    target_->setRadius(2);
+    targetName_ = new Text(QStringLiteral("Target"), type::text(13), colors::Ink3, in);
     settings_ = new Key(Sign::Sliders, false, in);
     settings_->setBare();
     connect(settings_, &Key::struck, this, &HomePage::openSettings);
@@ -175,7 +186,10 @@ void HomePage::choose(int index) {
                                       : (begun ? QStringLiteral("Resume %1") : QStringLiteral("Start %1")).arg(named ? workout.name : QStringLiteral("workout")));
         figure_->showBack(behind > before, !first);
     }
-    figure_->setColours({week_, figureLook(store_)});
+    const auto aims = index < 0 ? std::set<Muscle>() : targets(store_, day_, workouts_[static_cast<std::size_t>(index)].id);
+    target_->setVisible(!aims.empty());
+    targetName_->setVisible(!aims.empty());
+    figure_->setColours({week_, figureLook(store_), aims});
     rebuildCallouts();
     relay();
 }
@@ -231,7 +245,7 @@ double HomePage::lay(double width) {
     const double height = std::max(viewHeight(), HEADER + LEAST_STAGE + NAMES + INFO + START + 24);
     title_->setPosition(QPointF(0, 0));
     detail_->setPosition(QPointF(0, title_->implicitHeight() - 2));
-    double x = detail_->implicitWidth() + 18;
+    double x = detail_->implicitWidth() + 14;
     const double middle = detail_->y() + detail_->implicitHeight() / 2;
     least_->setPosition(QPointF(x, middle - least_->implicitHeight() / 2));
     x += least_->implicitWidth() + 6;
@@ -241,6 +255,10 @@ double HomePage::lay(double width) {
         x += 17;
     }
     most_->setPosition(QPointF(x + 4, middle - most_->implicitHeight() / 2));
+    x += 4 + most_->implicitWidth() + 14;
+    target_->setPosition(QPointF(x, middle - 4));
+    target_->setSize(QSizeF(15, 8));
+    targetName_->setPosition(QPointF(x + 21, middle - targetName_->implicitHeight() / 2));
     settings_->setSize(QSizeF(touch::TARGET, touch::TARGET));
     settings_->setPosition(QPointF(width + 14 - touch::TARGET, 0));
 

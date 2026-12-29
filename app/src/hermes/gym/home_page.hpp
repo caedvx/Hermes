@@ -22,6 +22,9 @@ class Segments;
 /// The workout whose turn it is: the one under way today, else the one longest ago.
 std::int64_t nextWorkout(const GymStore& store, const QString& day);
 
+/// The muscles of the workout's exercises that have sets left today.
+std::set<Muscle> targets(const GymStore& store, const QString& day, std::int64_t workout);
+
 /// The start: the figure with the last seven days' sets, and the workout to do.
 class HomePage : public Page {
     Q_OBJECT
@@ -77,6 +80,8 @@ private:
     std::vector<ui::RoundedRect*> scale_;
     ui::Text* least_;
     ui::Text* most_;
+    ui::RoundedRect* target_;
+    ui::Text* targetName_;
     Key* settings_;
     Figure* figure_;
     QQuickItem* labels_;

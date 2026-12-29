@@ -372,6 +372,22 @@ TEST_CASE("the start shows the last seven days' sets on the figure") {
     CHECK(muscleLevel(30) == 1);
 }
 
+TEST_CASE("a workout targets the muscles of its unfinished exercises") {
+    Gym gym;
+    const auto exercises = gym.store.exercises(1);
+    std::set<hermes::Muscle> all;
+    for (const auto& each : exercises)
+        for (const hermes::Muscle muscle : gym.store.muscles(each.id)) all.insert(muscle);
+    REQUIRE_FALSE(all.empty());
+    CHECK(targets(gym.store, TODAY, 1) == all);
+    for (const auto& each : exercises) {
+        CHECK_FALSE(targets(gym.store, TODAY, 1).empty());
+        for (int set = 1; set <= each.sets; ++set) gym.store.save(TODAY, each.id, set, {80'000, 8});
+    }
+    CHECK(targets(gym.store, TODAY, 1).empty());
+    CHECK(targets(gym.store, "2026-12-30", 1) == all);
+}
+
 TEST_CASE("a new day starts empty beside last time's numbers") {
     Gym gym;
     gym.store.save(TODAY, 1, 1, {80'000, 8});
