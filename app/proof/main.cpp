@@ -120,11 +120,15 @@ int main(int argc, char** argv) {
     hermes::Coach coach(gym, account);
     auto* training = new hermes::gym::GymScreen(gym, rest, account, coach, hermes::gymDay(QDateTime::currentDateTime()));
     auto* history = new hermes::gym::HistoryScreen(gym, [&store] { return hermes::run::historyEntries(store); });
-    const auto backUp = [&gym, folder, training] {
+    const auto copyAll = [&gym, &store](const QString& path) {
+        gym.copyTo(path);
+        store.copyInto(path);
+    };
+    const auto backUp = [copyAll, folder, training] {
         const QString copy = folder + QStringLiteral("/gym-backup.db");
         bool saved = false;
         try {
-            gym.copyTo(copy);
+            copyAll(copy);
 #if defined(Q_OS_ANDROID)
             saved = hermes::phone::saveToDownloads(copy, QStringLiteral("hermes-gym.db"));
             training->setNotice(saved ? QStringLiteral("Backed up to Download/Hermes")
@@ -141,13 +145,15 @@ int main(int argc, char** argv) {
     QObject::connect(training, &hermes::gym::GymScreen::backUp, training, backUp);
 #if defined(Q_OS_ANDROID)
     QObject::connect(&rest, &hermes::RestTimer::scheduled, [](qint64 end) { hermes::phone::restEndsAt(end); });
-    QObject::connect(training, &hermes::gym::GymScreen::restore, training, [&gym, folder, history, training] {
+    QObject::connect(training, &hermes::gym::GymScreen::restore, training, [&gym, &store, copyAll, folder, history, training] {
+        if (store.unfinished()) return training->setNotice(QStringLiteral("Finish your run first"));
         const QString picked = folder + QStringLiteral("/gym-picked.db");
-        hermes::phone::pickFile(picked, [&gym, folder, history, training, picked](bool copied) {
+        hermes::phone::pickFile(picked, [&gym, &store, copyAll, folder, history, training, picked](bool copied) {
             try {
                 if (!copied) throw std::runtime_error("not copied");
-                gym.copyTo(folder + QStringLiteral("/gym-before-restore.db"));
+                copyAll(folder + QStringLiteral("/gym-before-restore.db"));
                 gym.replaceFrom(picked);
+                store.addFrom(picked);
                 training->showHome();
                 history->rebuild();
                 training->setNotice(QStringLiteral("Restored"));
@@ -159,9 +165,10 @@ int main(int argc, char** argv) {
     });
 #endif
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, training,
-                     [&gym, training, backUp, saved = gym.changes()](Qt::ApplicationState state) mutable {
+                     [&gym, &store, training, backUp, saved = gym.changes() + store.changes()](Qt::ApplicationState state) mutable {
         if (state == Qt::ApplicationActive) training->setDay(hermes::gymDay(QDateTime::currentDateTime()));
-        else if (const std::int64_t now = gym.changes(); now != saved && backUp()) saved = now;
+        // A run under way is not in the backup yet and would only cost the runner battery.
+        else if (const std::int64_t now = gym.changes() + store.changes(); !store.unfinished() && now != saved && backUp()) saved = now;
     });
     using hermes::gym::Sign;
     window.addTab(QStringLiteral("Today"), Sign::Day, training);

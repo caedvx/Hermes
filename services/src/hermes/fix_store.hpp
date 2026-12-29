@@ -36,6 +36,13 @@ public:
     /// Deletes the recording and everything in it for good.
     void remove(std::int64_t recording);
 
+    /// Grows with every change made through this store.
+    std::int64_t changes() const;
+    /// Writes every finished recording into a database that has none yet, such as a fresh copy of the gym log.
+    void copyInto(const QString& path) const;
+    /// Adds the recordings from such a file that are not here yet; one without any changes nothing.
+    void addFrom(const QString& path);
+
 private:
     QString connection_;
 };
