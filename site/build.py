@@ -130,7 +130,6 @@ home=f'''<div class="hero"><div class="wrap stage">
 </div></section>'''
 ld='''<script type="application/ld+json">{"@context":"https://schema.org","@type":"MobileApplication","name":"Hermes","description":"Training log for lifting, running, riding, walking and hiking with friends. In early access.","applicationCategory":"HealthApplication","operatingSystem":"Android","url":"https://hermes.caedvx.com/","license":"https://www.gnu.org/licenses/agpl-3.0.html","author":{"@type":"Organization","name":"CAEDVX","url":"https://caedvx.com"}}</script>
 <link rel="modulepreload" href="/figure.js">
-<link rel="preload" href="/fig/l00.webp" as="fetch" crossorigin><link rel="preload" href="/fig/p00.webp" as="fetch" crossorigin>
 '''
 def legal(title,when,short,parts):
     ids=[(h.lower().replace(',','').replace('’','').replace("'",'').replace(' ','-'),h,b) for h,b in parts]

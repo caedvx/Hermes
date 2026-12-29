@@ -21,7 +21,7 @@ function totals() {
 }
 function setAngle(to) {
   angle = to;
-  figure.show(((Math.round(to / 5) % 72) + 72) % 72);
+  figure.turn(((Math.round(to / 5) % 72) + 72) % 72);
 }
 function turnTo(to, ms = 620) {
   cancelAnimationFrame(turning);
@@ -50,7 +50,7 @@ function colour(animated = true) {
   const step = now => {
     const t = animated && !still ? Math.min(1, (now - start) / 420) : 1, part = 1 - (1 - t) ** 3;
     for (let g = 1; g < 20; g++) figure.levels[g] = from[g] + (Figure.level(sets[g] ?? 0) - from[g]) * part;
-    figure.show();
+    figure.colour();
     if (t < 1) colouring = requestAnimationFrame(step);
   };
   step(start);
@@ -64,7 +64,7 @@ for (const button of document.querySelectorAll('.pick button')) {
     if (add) turnTo(Math.round(angle / 360) * 360 + (work === 'pull' ? 180 : 0));
   });
 }
-let held = null, all = false;
+let held = null;
 man.addEventListener('pointerdown', event => {
   if (event.button) return;
   cancelAnimationFrame(turning);
@@ -90,17 +90,7 @@ man.addEventListener('keydown', event => {
   const by = { ArrowLeft: -45, ArrowRight: 45 }[event.key];
   if (by) { event.preventDefault(); turnTo(Math.round((angle + by) / 45) * 45, 300); }
 });
-async function rest() {
-  if (all) return;
-  all = true;
-  for (let k = 0; k < 72; k += 1) await fetch(`/fig/l${String(k).padStart(2, '0')}.webp`).then(() => fetch(`/fig/p${String(k).padStart(2, '0')}.webp`)).catch(() => {});
-}
 colour(false);
-if (!still) {
-  figure.frame = 64;
-  Promise.all([64, 65, 66, 67, 68, 69, 70, 71, 0].map(k => figure.load(k))).then(() => { if (!held && !angle) { setAngle(-40); turnTo(0, 1500); } }).catch(() => figure.show(0));
-}
-setTimeout(rest, 2500);
 
 // One set, as in the app: drag the ruler, finish, rest.
 const set = $('.set'), [lifting, resting] = set.querySelectorAll('.face');
