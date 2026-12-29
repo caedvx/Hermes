@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hermes: a training log for lifting, running and friends</title>
+<meta name="description" content="Log your lifting, runs, rides, walks and hikes, see the muscles you worked on a body you can turn, and train with a few friends. In early access.">
+<link rel="canonical" href="https://hermes.caedvx.com/">
+<meta name="theme-color" content="#0c0d0e">
+<meta property="og:title" content="Hermes: a training log for lifting, running and friends">
+<meta property="og:description" content="Log your lifting, runs, rides, walks and hikes, see the muscles you worked on a body you can turn, and train with a few friends. In early access.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://hermes.caedvx.com/">
+<meta property="og:image" content="https://hermes.caedvx.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.png" type="image/png">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"MobileApplication","name":"Hermes","description":"Training log for lifting, running, riding, walking and hiking with friends. In early access.","applicationCategory":"HealthApplication","operatingSystem":"Android","url":"https://hermes.caedvx.com/","license":"https://www.gnu.org/licenses/agpl-3.0.html","author":{"@type":"Organization","name":"CAEDVX","url":"https://caedvx.com"}}</script>
+<link rel="modulepreload" href="/figure.js">
+<link rel="preload" href="/fig/l00.webp" as="fetch" crossorigin><link rel="preload" href="/fig/p00.webp" as="fetch" crossorigin>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="wrap top">
+<a class="mark" href="/">HERMES</a>
+<nav aria-label="Site"><a href="https://github.com/caedvx/Hermes">Source</a><a href="/privacy">Privacy</a><a class="stay" href="mailto:caedvx@proton.me?subject=Hermes%20early%20access&amp;body=Hi%2C%20I%20would%20like%20to%20try%20Hermes.%0A%0APhone%3A%20">Ask for early access</a></nav>
+</header>
+<main id="main">
+<div class="hero"><div class="wrap stage">
+<div class="words">
+<h1>Your training, on a body you can turn</h1>
+<p>Hermes logs your lifting, runs, rides, walks and hikes, and colours in the muscles you worked this week. A few friends can follow along.</p>
+<div class="get"><a class="key" href="mailto:caedvx@proton.me?subject=Hermes%20early%20access&amp;body=Hi%2C%20I%20would%20like%20to%20try%20Hermes.%0A%0APhone%3A%20">Ask for early access</a></div>
+<p class="state">Early access. Android now, by invitation. iPhone follows once it has been tested on real&nbsp;ones.</p>
+</div>
+<div class="man" tabindex="0" role="group" aria-label="Drag, or use the arrow keys, to turn the figure"><canvas role="img" aria-label="Muscle figure"></canvas><span class="turn" aria-hidden="true">Drag to turn</span></div>
+<div class="week"><ul class="sets" aria-label="Sets for each muscle"></ul><p class="scale" aria-label="The redder, the more sets, up to ten"><span>0</span><i style="background:#4a5156"></i><i style="background:#744043"></i><i style="background:#8c323c"></i><i style="background:#a42334"></i><i style="background:#bc142c"></i><span>10+</span></p></div>
+<div class="pick"><p id="pick">Add or remove a workout</p><div class="seg" role="group" aria-labelledby="pick">
+<button data-work="push" aria-pressed="true">Push</button><button data-work="pull" aria-pressed="false">Pull</button><button data-work="legs" aria-pressed="true">Legs</button></div></div>
+</div></div>
+
+<section class="lift"><div class="wrap">
+<div>
+<h2>The next number, big enough to read mid-set</h2>
+<p>Weight and reps start from last time, which stays marked in red. Drag, finish, and the rest drains down the screen. Try it.</p>
+<dl class="facts"><div><dt>Your workouts</dt><dd>Build push, pull, legs or your own from the exercise library. Reorder and swap mid-session.</dd></div><div><dt>Half sets</dt><dd>A muscle that only assists gets half a set, which is the count that fits the research on growth best.</dd></div><div><dt>Kinds of set</dt><dd>Dumbbells, bodyweight, timed holds, warm-ups and drop sets, in kilos or pounds.</dd></div><div><dt>Records</dt><dd>Your best set for every exercise, and what changed since last time.</dd></div></dl>
+</div>
+<div class="set" role="group" aria-label="A set in Hermes, to try">
+<div class="face lifting">
+<div class="done" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="name">Barbell bench press <span id="nth">Set 2 of 4</span></div>
+<div class="big"><span id="kg">82.5</span><small>kg</small></div>
+<div class="rule" id="kg-rule" role="slider" tabindex="0" aria-label="Weight in kilos" aria-valuemin="2.5" aria-valuemax="300" aria-valuenow="82.5"><canvas></canvas></div>
+<div class="big two"><span id="reps">7</span><small>reps</small></div>
+<div class="rule" id="reps-rule" role="slider" tabindex="0" aria-label="Reps" aria-valuemin="1" aria-valuemax="30" aria-valuenow="7"><canvas></canvas></div>
+<button class="key" id="finish">Finish set 2</button>
+</div>
+<div class="face rest" hidden>
+<div class="water"></div>
+<div class="done" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="big" id="clock" role="timer">2:00</div>
+<div class="then" id="then">Then 82.5 kg × 7<span>Last time 80 kg × 6</span></div>
+<div class="row"><button class="key dark" id="more">15 s more</button><button class="key" id="skip">Skip rest</button></div>
+</div>
+</div>
+</div></section>
+
+<section class="run"><div class="wrap">
+<div class="pair"><img class="screen" src="/media/run-done.webp" width="780" height="1688" alt="A finished run in Hermes: the route on a street map, 7.21 kilometres in 39:54, and the pace along the way" loading=lazy><img class="screen" src="/media/recording.webp" width="780" height="1688" alt="A run being recorded, paused after 0.48 kilometres, with the position on the map" loading=lazy></div>
+<div class="side">
+<h2>Runs on real streets, and yours to take with you</h2>
+<p>Recording goes on with the screen off. The clock stops at red lights if you want it to.</p>
+<dl class="facts"><div><dt>Afterwards</dt><dd>Pace, every kilometre, climb and your fastest 1, 5 and 10&nbsp;km.</dd></div><div><dt>Bring them in</dt><dd>GPX and FIT files from other apps and watches.</dd></div><div><dt>Take them out</dt><dd>Everything as GPX and JSON, in one file, whenever you like.</dd></div></dl>
+</div></div></section>
+
+<section class="friends"><div class="wrap">
+<div class="head"><h2>For the few people you actually train with</h2>
+<p>Friends join with a code. There is no public profile, no search and no feed of strangers. Nothing is shared until you say so, and the first and last 200&nbsp;metres of a route stay hidden.</p></div>
+<div class="fan">
+<figure><img class="screen" src="/media/board.webp" width="780" height="1688" alt="Seven days compared: training time for four friends" loading=lazy><figcaption><b>Compare a week</b>By time, distance, weight lifted, sessions, or against your own usual week.</figcaption></figure>
+<figure><img class="screen" src="/media/feed.webp" width="780" height="1688" alt="The friends feed with runs, rides and gym sessions" loading=lazy><figcaption><b>See and react</b>Clap, comment, or copy the workout.</figcaption></figure>
+<figure><img class="screen" src="/media/plans.webp" width="780" height="1688" alt="Planned sessions friends can join, and workouts to copy" loading=lazy><figcaption><b>Plan the next one</b>Pick a time and see who is coming.</figcaption></figure>
+</div>
+</div></section>
+
+<section class="duo"><div class="wrap">
+<div><h2>Ask what to train, and it has read your log</h2>
+<p>An AI coach plans a leg day, swaps an exercise or tells you which muscles are behind. It is told to rest on 22 checked studies, and to say so when they do not settle a question.</p>
+<p>It runs on OpenAI, can be wrong, and is no doctor. It reads your gym log only after you allow it. Because each answer costs us money, it is open to a few invited accounts for now.</p></div>
+<div><h2>The log works without us</h2>
+<p>No account, no ads, no trackers. Gym sessions and routes are kept on your phone, with a backup you hold yourself. An account is only for friends and the coach.</p>
+<p>The code is <a href="https://github.com/caedvx/Hermes">open for anyone to read</a>, under the AGPL.</p></div>
+</div></section>
+
+<section class="early" id="early-access"><div class="wrap">
+<div class="ask"><div><h2>What early access means</h2>
+<p>Hermes is a pre-release. We train with it ourselves, and things will still change and break. Keep a backup.</p></div>
+<div><p>Write to us with the phone you have. You get the Android app and a way to tell us what went wrong.</p><a class="key" href="mailto:caedvx@proton.me?subject=Hermes%20early%20access&amp;body=Hi%2C%20I%20would%20like%20to%20try%20Hermes.%0A%0APhone%3A%20">Ask for early access</a></div></div>
+<div class="cols">
+<div><h3>Built and tested</h3><ul><li>The gym log, workouts, rest and the muscle figure</li><li>Recording runs, rides, walks and hikes</li><li>Friends, boards, challenges and plans</li><li>Backup, export and import</li></ul></div>
+<div><h3>Still being proven</h3><ul><li>The rest alert with the screen off, which some phones hold back</li><li>Battery use on long recordings</li><li>The iPhone app, which has not been through real training yet</li><li>Friends, with more than a handful of people</li></ul></div>
+</div>
+</div></section>
+</main>
+<footer><div class="wrap">
+<a class="mark" href="https://caedvx.com">CAEDVX</a>
+<a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/delete-account">Delete your account</a><a href="/licences">Licences</a><a href="https://github.com/caedvx/Hermes">Source code</a><a href="mailto:caedvx@proton.me">caedvx@proton.me</a>
+<p>Hermes is in early access. It is not a medical device and gives no medical advice. Maps © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Muscle figure changed from Écorché, CC BY-SA 4.0.</p>
+</div></footer>
+<script type="module" src="/page.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+name = "hermes-site"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "hermes.caedvx.com", custom_domain = true }]
+
+[assets]
+directory = "public"
+html_handling = "drop-trailing-slash"
+not_found_handling = "404-page"

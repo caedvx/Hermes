@@ -983,6 +983,16 @@ TEST_CASE("show a page", "[.show]") {
         tidy.replace("Maximiliana-Alexandrina Quist", "Freja").replace("Upper body and arms with a very long name, really", "Push")
             .replace("Who gets furthest before the end of the holidays without a bike", "Against ourselves").replace("Easy hike with everyone who has the time and the shoes", "Easy hike");
         world.seen = QJsonDocument::fromJson(tidy).object();
+        QJsonArray feed = world.seen["feed"].toArray();
+        for (int i = 0, gym = 0; i < feed.size(); ++i) {
+            QJsonObject each = feed[i].toObject();
+            if (each["grams"].toInteger() == 0 || gym++ == 0) continue;
+            each["sets"] = 19 - gym;
+            each["grams"] = 8'200'000 - 1'310'000 * gym + 95'000 * gym * gym;
+            each["active"] = each["active"].toInteger() - (6 * gym + 1) * MINUTE;
+            feed[i] = each;
+        }
+        world.seen["feed"] = feed;
         serve(server, world.seen);
         server.answers["GET /v1/sessions"] = {{"sessions", QJsonArray()}};
         for (const QString& uid : {run.uid, pull.uid}) server.answers["GET /v1/sessions/" + uid + "/comments"] = {{"comments", QJsonArray()}};
