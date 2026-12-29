@@ -64,6 +64,14 @@ Glyph::Glyph(Sign sign, double side, const QColor& color, QQuickItem* parent) : 
         case Sign::Lines: bar(0.5, 0.24, 0.76, 0); bar(0.5, 0.5, 0.76, 0); bar(0.34, 0.76, 0.44, 0); break;
         case Sign::Route: ring(0.22, 0.78, 0.3, 0.3, 0.15); ring(0.78, 0.22, 0.3, 0.3, 0.15); bar(0.5, 0.5, 0.5, -45); break;
         case Sign::Aim: ring(0.5, 0.5, 0.62, 0.62, 0.31); bar(0.5, 0.08, 0.2, 90); bar(0.5, 0.92, 0.2, 90); bar(0.08, 0.5, 0.2, 0); bar(0.92, 0.5, 0.2, 0); break;
+        case Sign::Friends: ring(0.36, 0.3, 0.32, 0.32, 0.16); ring(0.36, 0.76, 0.6, 0.34, 0.17); ring(0.76, 0.36, 0.24, 0.24, 0.12); bar(0.86, 0.68, 0.22, 0); bar(0.88, 0.9, 0.18, 0); break;
+        case Sign::Clap: ring(0.62, 0.64, 0.56, 0.5, 0.14); bar(0.52, 0.26, 0.36, -65); bar(0.16, 0.64, 0.5, 90); break;
+        case Sign::Chat: ring(0.5, 0.43, 0.86, 0.66, 0.2); bar(0.32, 0.86, 0.24, -50); break;
+        case Sign::Share: bar(0.5, 0.36, 0.62, 90); bar(0.39, 0.17, 0.32, -45); bar(0.61, 0.17, 0.32, 45); bar(0.14, 0.72, 0.32, 90); bar(0.86, 0.72, 0.32, 90); bar(0.5, 0.9, 0.76, 0); break;
+        case Sign::Pencil: bar(0.56, 0.4, 0.8, -45); bar(0.5, 0.9, 0.76, 0); break;
+        case Sign::Bin: ring(0.5, 0.6, 0.58, 0.68, 0.12); bar(0.5, 0.22, 0.84, 0); bar(0.5, 0.08, 0.28, 0); break;
+        case Sign::More: bar(0.16, 0.5, 0.12, 0); bar(0.5, 0.5, 0.12, 0); bar(0.84, 0.5, 0.12, 0); break;
+        case Sign::Trophy: ring(0.5, 0.34, 0.54, 0.56, 0.2); bar(0.5, 0.74, 0.22, 90); bar(0.5, 0.9, 0.5, 0); break;
         case Sign::Streets: ring(0.5, 0.5, 0.82, 0.82, 0.16); bar(0.5, 0.5, 0.78, 90); bar(0.29, 0.42, 0.36, 0); bar(0.71, 0.64, 0.36, 0); break;
     }
 }

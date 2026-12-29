@@ -13,7 +13,7 @@ class QTimer;
 
 namespace hermes::gym {
 
-enum class Sign { Left, Right, Up, Down, Plus, Minus, Cross, Check, Grip, Sliders, Day, Lines, Route, Streets, Aim };
+enum class Sign { Left, Right, Up, Down, Plus, Minus, Cross, Check, Grip, Sliders, Day, Lines, Route, Streets, Aim, Friends, Clap, Chat, Share, Pencil, Bin, More, Trophy };
 
 /// A small line drawing, sharp at any size.
 class Glyph : public QQuickItem {
